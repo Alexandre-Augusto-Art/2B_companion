@@ -112,6 +112,8 @@ class PlatformActions(
     val saveVideo: ((File, String) -> Unit)? = null,
     /** Manda o vídeo para outro app (redes, mensagens), com o nome e o texto dados; null se não houver. */
     val shareVideo: ((File, String, String) -> Unit)? = null,
+    /** Este sistema consegue abrir as páginas do site dentro do app. */
+    val inAppPages: Boolean = false,
 )
 
 class AlertActions(
@@ -123,12 +125,25 @@ class AlertActions(
     val openSettings: () -> Unit,
 )
 
-private enum class Tab(val label: String) { CHAT("CHAT"), TODAY("HOJE"), MODELS("MODELOS"), MEMORY("MEMÓRIA"), INSPECT("INSPETOR"), SETTINGS("AJUSTES") }
+private enum class Tab(val label: String) { CHAT("CHAT"), TOOLS("TOOLS"), OTHERS("OTHERS") }
+
+/** Telas dentro de OTHERS. */
+private enum class Other(val label: String, val glyph: String, val code: String, val accent: Color, val motif: Motif, val about: String) {
+    MODELS("MODELOS", "LLM", "AI", Color(0xFF00FF84), Motif.FLOOR, "Baixar e escolher a IA"),
+    MEMORY("MEMÓRIA", "M3M", "M3", Color(0xFFD946EF), Motif.ORBS, "O que a 2B lembra"),
+    INSPECT("INSPETOR", "1NSP", "IN", Color(0xFF22D3EE), Motif.RAYS, "O que foi à rede e ao modelo"),
+    SETTINGS("AJUSTES", "CFG", "CF", Color(0xFFFACC15), Motif.WAVES, "Avisos, Tor, pânico e mais"),
+    ;
+
+    val tile get() = Tile(label, glyph, code, accent, motif, about = about)
+}
 
 @Composable
 fun CompanionApp(app: Companion2B, platform: PlatformActions, compact: Boolean = false, onClose: (() -> Unit)? = null, startTab: String? = null) {
     val state by app.state.collectAsState()
-    var tab by rememberSaveable { mutableStateOf((Tab.entries.firstOrNull { it.label == startTab } ?: Tab.CHAT).name) }
+    val startOther = Other.entries.firstOrNull { it.label == startTab }
+    var tab by rememberSaveable { mutableStateOf((if (startOther != null) Tab.OTHERS else Tab.entries.firstOrNull { it.label == startTab } ?: Tab.CHAT).name) }
+    var other by rememberSaveable { mutableStateOf(startOther?.name) }
     val current = if (compact) Tab.CHAT else Tab.valueOf(tab)
     LaunchedEffect(state.chatFocus) { if (state.chatFocus > 0) tab = Tab.CHAT.name }
     LaunchedEffect(current, state.alerts) { if (current == Tab.CHAT) app.markAlertsRead() }
@@ -137,11 +152,7 @@ fun CompanionApp(app: Companion2B, platform: PlatformActions, compact: Boolean =
         Surface(color = Palette.Bg, contentColor = Palette.Text, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Header(state, platform, onClose)
-                if (!compact) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    Tab.entries.forEach { t ->
-                        TextButton(onClick = { tab = t.name }) { Mono(t.label, if (t == current) Palette.Green else Palette.Dim, 12) }
-                    }
-                }
+                if (!compact) TabBar(current) { t -> if (t == current && t == Tab.OTHERS) other = null; tab = t.name }
                 state.notice?.let { n ->
                     Row(Modifier.fillMaxWidth().background(Palette.Panel).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(n, Modifier.weight(1f), color = Palette.Yellow, fontSize = 13.sp)
@@ -151,15 +162,70 @@ fun CompanionApp(app: Companion2B, platform: PlatformActions, compact: Boolean =
                 Box(Modifier.weight(1f)) {
                     when (current) {
                         Tab.CHAT -> Chat(app, state, platform, compact)
-                        Tab.TODAY -> Today(app, state, platform) { tab = Tab.CHAT.name }
-                        Tab.MODELS -> Models(app, state)
-                        Tab.MEMORY -> Memory(app, state)
-                        Tab.INSPECT -> Inspector(state)
-                        Tab.SETTINGS -> SettingsScreen(app, state, platform)
+                        Tab.TOOLS -> ToolsScreen(app, state, platform) { tab = Tab.CHAT.name }
+                        Tab.OTHERS -> when (other?.let(Other::valueOf)) {
+                            null -> TileGrid(Other.entries.map { it.tile }, { t -> other = Other.entries.first { it.label == t.title }.name })
+                            Other.MODELS -> Sub("MODELOS", { other = null }) { Models(app, state) }
+                            Other.MEMORY -> Sub("MEMÓRIA", { other = null }) { Memory(app, state) }
+                            Other.INSPECT -> Sub("INSPETOR", { other = null }) { Inspector(state) }
+                            Other.SETTINGS -> Sub("AJUSTES", { other = null }) { SettingsScreen(app, state, platform) }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** Três abas largas, a escolhida em verde com um traço embaixo. */
+@Composable
+private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Color(0xFF161517)).border(1.dp, Palette.Line)) {
+        Tab.entries.forEach { t ->
+            val on = t == current
+            Column(
+                Modifier.weight(1f).clickable(role = Role.Button) { onSelect(t) }.background(if (on) Color(0xFF232126) else Color.Transparent),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    t.label, color = if (on) Palette.Green else Palette.Dim, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace, letterSpacing = 2.sp, modifier = Modifier.padding(vertical = 12.dp),
+                )
+                Box(Modifier.fillMaxWidth().size(height = 3.dp, width = 0.dp).background(if (on) Palette.Green else Color.Transparent))
+            }
+        }
+    }
+}
+
+/** Tela dentro de OTHERS, com volta para a grade. */
+@Composable
+private fun Sub(title: String, back: () -> Unit, content: @Composable () -> Unit) = Column(Modifier.fillMaxSize()) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = back).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Mono("‹ VOLTAR", Palette.Cyan, 12)
+        Box(Modifier.weight(1f))
+        Mono(title, Palette.Dim, 12)
+    }
+    Box(Modifier.weight(1f)) { content() }
+}
+
+/** As ferramentas do site: as da 2B abrem a conversa, as outras abrem a página. */
+@Composable
+private fun ToolsScreen(app: Companion2B, state: UiState, platform: PlatformActions, openChat: () -> Unit) {
+    val today = todayBR().toString()
+    val last = state.daily.reflections.firstOrNull()?.date
+    val (fresh, caption) = when {
+        state.status.isNotEmpty() -> 0.5f to state.status.uppercase()
+        last == null -> 0f to "SEM SINAL · toque para baixar do site"
+        last == today -> 1f to "SINAL DE HOJE · toque para atualizar"
+        else -> 0.6f to "ÚLTIMO SINAL ${brDate(last)} · toque para atualizar"
+    }
+    val tiles = remember(state.daily.tools) { state.daily.tools.map { it.tile() } }
+    TileGrid(tiles, { t ->
+        val tool = t.tool
+        if (tool != null) { if (!state.busy && app.use(tool) != null) openChat() }
+        else t.page?.let(platform.openUrl)
+    }) {
+        SignalHeader(tiles.size, fresh, caption, { if (state.status.isEmpty()) app.updateContent() }) { m -> platform.avatar(state.mood, m) }
     }
 }
 
@@ -303,81 +369,15 @@ private fun AskAdult(app: Companion2B) {
 @Composable
 private fun AskAlerts(app: Companion2B, state: UiState, alerts: AlertActions) {
     Column(Modifier.fillMaxWidth().border(1.dp, Palette.Green, RoundedCornerShape(10.dp)).padding(12.dp)) {
-        Text("Quer que eu te avise quando sair a notícia do W4K3 PR0T0C0L, com o vídeo, a mensagem do dia e atos no seu estado?")
+        Text("Quer que eu te avise quando sair a notícia do W4K3 PR0T0C0L, com o vídeo, a mensagem do dia, atos no seu estado e ferramentas novas?")
         Text("Para os atos, escolha seu estado em Ajustes.", color = Palette.Dim, fontSize = 12.sp)
         Text("O app consulta o site do 0FF-GR1D mais ou menos de hora em hora. Dá para mudar em Ajustes.", color = Palette.Dim, fontSize = 12.sp)
         Row {
             TextButton(onClick = {
-                app.saveSettings(state.settings.copy(alertW4k3 = true, alertQuote = true, alertActs = true, alertsAsked = true))
+                app.saveSettings(state.settings.copy(alertW4k3 = true, alertQuote = true, alertActs = true, alertTools = true, alertsAsked = true))
                 alerts.enabled()
             }) { Mono("QUERO", Palette.Green) }
             TextButton(onClick = { app.saveSettings(state.settings.copy(alertsAsked = true)) }) { Mono("AGORA NÃO", Palette.Dim) }
-        }
-    }
-}
-
-// ---------- hoje ----------
-
-@Composable
-private fun Link(label: String, url: String, platform: PlatformActions) =
-    Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { platform.openUrl(url) }.padding(vertical = 8.dp)) { Mono(label, Palette.Cyan, 12) }
-
-@Composable
-private fun Today(app: Companion2B, state: UiState, platform: PlatformActions, openChat: () -> Unit) = Page {
-    val d = state.daily
-    val today = todayBR()
-    TextButton(onClick = { app.updateContent() }, enabled = state.status.isEmpty()) {
-        Mono(if (state.status.isEmpty()) "ATUALIZAR AGORA" else state.status.uppercase(), Palette.Cyan)
-    }
-    @Composable
-    fun ask(tool: Tool) = TextButton(onClick = { if (app.use(tool) != null) openChat() }, enabled = !state.busy) { Mono("PERGUNTAR À 2B", Palette.Green, 12) }
-
-    Mono("W4K3 PR0T0C0L", Palette.Green)
-    val r = d.reflections.firstOrNull()
-    if (r == null) Text("Toque em ATUALIZAR para baixar.", color = Palette.Dim) else {
-        Mono(if (r.date == today.toString()) "HOJE" else brDate(r.date), Palette.Dim, 11)
-        Text(r.title, fontWeight = FontWeight.Bold)
-        r.video?.let { MediaView(Media(Attachment.VIDEO, url = it, posterUrl = r.poster), app, platform) }
-        Text(r.excerpt)
-        val news = r.newsLink
-        if (news != null) Link("Notícia: ${r.newsTitle} (${r.newsSource})", news, platform)
-        Link("Ler a reflexão completa", FeedParser.SITE + "w4k3-protocol.html", platform)
-        ask(Tool.NEWS)
-    }
-
-    Mono("MENSAGEM DO DIA", Palette.Green)
-    val q = d.quotes.firstOrNull()
-    if (q == null) Text("Toque em ATUALIZAR para baixar.", color = Palette.Dim) else {
-        Mono(if (q.date == today.toString()) "HOJE" else brDate(q.date), Palette.Dim, 11)
-        Text("\"${q.content}\"")
-        q.author?.let { Text(it, color = Palette.Dim, fontSize = 13.sp) }
-    }
-
-    val ufs = state.settings.alertUfs
-    Mono("PRÓXIMOS ATOS${if (ufs.isEmpty()) "" else ": " + ufs.sorted().joinToString(", ")}", Palette.Green)
-    val acts = remember(d, ufs) { d.upcoming(ufs, today) }
-    if (acts.isEmpty()) Text(if (d.acts.isEmpty()) "Toque em ATUALIZAR para baixar." else "Nenhum ato convocado na lista.", color = Palette.Dim)
-    acts.take(8).forEach { a ->
-        Column {
-            Mono("${a.place()} · ${a.whenText(today)}", if (a.date == today.toString()) Palette.Yellow else Palette.Text, 12)
-            Text(a.title, fontSize = 14.sp)
-            a.url?.let { Link("Fonte: ${a.source ?: "ver"}", it, platform) }
-        }
-    }
-    if (acts.isNotEmpty()) Text("Confirme data e local na fonte antes de ir.", color = Palette.Dim, fontSize = 13.sp)
-    Link("Todos os atos, checklist e cuidados", FeedParser.SITE + "organize-se.html", platform)
-    TextButton(onClick = { if (app.use(Tool.GEAR) != null) openChat() }, enabled = !state.busy) { Mono("COMO SE EQUIPAR", Palette.Green, 12) }
-
-    Mono("FERRAMENTAS DO 0FF-GR1D", Palette.Green)
-    state.pages.forEach { p -> p.url?.let { Link(p.title, it, platform) } }
-
-    if (state.alerts.isNotEmpty()) {
-        Mono("ÚLTIMOS AVISOS", Palette.Green)
-        state.alerts.asReversed().forEach { a ->
-            Column {
-                Text(a.title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(a.text, color = Palette.Dim, fontSize = 13.sp)
-            }
         }
     }
 }
@@ -464,6 +464,10 @@ private fun SettingsScreen(app: Companion2B, state: UiState, platform: PlatformA
     Mono("CONTEÚDO DO 0FF-GR1D: ${state.docs} itens", Palette.Green)
     TextButton(onClick = { app.updateContent() }, enabled = state.status.isEmpty()) { Mono("ATUALIZAR AGORA", Palette.Cyan) }
 
+    if (platform.inAppPages) Toggle(
+        "Abrir as ferramentas dentro do app", state.settings.pagesInApp,
+        "Câmera e arquivos só quando a página pedir e você deixar. Essas páginas não passam pelo Tor. Desligado, abrem no navegador.",
+    ) { app.saveSettings(state.settings.copy(pagesInApp = it)) }
     platform.extraSettings(this)
 
     Mono("PRIVACIDADE", Palette.Green)
@@ -510,10 +514,11 @@ private fun AlertSettings(app: Companion2B, state: UiState, alerts: AlertActions
     Toggle("Notícia do W4K3 PR0T0C0L", s.alertW4k3) { save(s.copy(alertW4k3 = it)) }
     Toggle("Mensagem do dia", s.alertQuote) { save(s.copy(alertQuote = it)) }
     Toggle("Atos e protestos", s.alertActs) { save(s.copy(alertActs = it)) }
+    Toggle("Ferramenta nova no site", s.alertTools) { save(s.copy(alertTools = it)) }
     if (s.alertActs && s.alertUfs.isEmpty()) Text("Escolha seu estado para receber avisos de atos.", color = Palette.Yellow, fontSize = 13.sp)
     Text(
         "Seu estado: ${if (s.alertUfs.isEmpty()) "nenhum" else s.alertUfs.sorted().joinToString(", ")}. O aviso traz só convocações com data " +
-            "marcada, ainda por vir, nos estados escolhidos. Atos nacionais, online e sem data não entram. A aba HOJE continua mostrando todos.",
+            "marcada, ainda por vir, nos estados escolhidos. Atos nacionais, online e sem data não entram. O bloco ORGANIZE-SE, em TOOLS, continua mostrando todos.",
         color = Palette.Dim, fontSize = 13.sp,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

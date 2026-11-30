@@ -5,6 +5,7 @@ import br.offgr1d.companion.knowledge.Daily
 import br.offgr1d.companion.knowledge.FeedParser
 import br.offgr1d.companion.knowledge.Quote
 import br.offgr1d.companion.knowledge.Reflection
+import br.offgr1d.companion.knowledge.SiteTool
 import br.offgr1d.companion.knowledge.brDate
 import br.offgr1d.companion.store.Settings
 import br.offgr1d.companion.text.Text
@@ -15,6 +16,7 @@ enum class AlertFeed(val label: String, val feed: String) {
     W4K3("W4K3 PR0T0C0L", "reflections"),
     QUOTE("Motivação Diária", "motivations"),
     ACTS("Organize-se", "organize"),
+    TOOLS("Ferramentas novas", "tools"),
 }
 
 /** Um aviso pronto: vira notificação do sistema e mensagem da 2B na conversa. */
@@ -47,6 +49,7 @@ object Alerts {
         AlertFeed.W4K3 to listOf("Nova transmissão do W4K3.", "Sinal captado. Leitura do dia liberada.", "Tem coisa que eles não querem que você leia."),
         AlertFeed.QUOTE to listOf("Combustível do dia.", "Para não esquecer por que a gente luta.", "Uma frase antes de sair."),
         AlertFeed.ACTS to listOf("Tem gente indo para a rua.", "Convocação recebida. Confira antes de ir.", "Atos marcados no radar."),
+        AlertFeed.TOOLS to listOf("Ferramenta nova no arsenal.", "Chegou ferramenta nova.", "Mais uma no kit."),
     )
 
     /** Sempre a mesma fala para o mesmo conteúdo. */
@@ -57,6 +60,7 @@ object Alerts {
             AlertFeed.W4K3 -> s.alertW4k3
             AlertFeed.QUOTE -> s.alertQuote
             AlertFeed.ACTS -> s.alertActs
+            AlertFeed.TOOLS -> s.alertTools
         }
     }
 
@@ -75,6 +79,7 @@ object Alerts {
                 AlertFeed.W4K3 -> daily.reflections.map { it.id }
                 AlertFeed.QUOTE -> daily.quotes.map { it.id }
                 AlertFeed.ACTS -> daily.acts.map { it.id }
+                AlertFeed.TOOLS -> daily.tools.map { it.id }
             }
             val before = seen[feed]
             if (before == null) {
@@ -88,6 +93,7 @@ object Alerts {
                 AlertFeed.W4K3 -> daily.reflections.filter { it.id in new }.take(MAX_POSTS).asReversed().map(::reflection)
                 AlertFeed.QUOTE -> daily.quotes.filter { it.id in new }.take(MAX_POSTS).asReversed().map(::quote)
                 AlertFeed.ACTS -> listOfNotNull(acts(daily.attendable(s.alertUfs, today).filter { it.id in new }, today))
+                AlertFeed.TOOLS -> daily.tools.filter { it.id in new }.take(MAX_POSTS).map(::tool)
             }
         }
         return AlertState(seen, (state.inbox + fresh).takeLast(MAX_INBOX)) to fresh
@@ -97,6 +103,12 @@ object Alerts {
         AlertFeed.W4K3, r.id, "W4K3 PR0T0C0L${r.date?.let { " · ${brDate(it)}" }.orEmpty()}: ${r.title}",
         Text.cut(r.excerpt, 400) + r.newsTitle?.let { "\nNotícia: $it (${r.newsSource ?: "fonte no site"})" }.orEmpty(),
         voice(AlertFeed.W4K3, r.id), FeedParser.SITE + "w4k3-protocol.html", video = r.video, poster = r.poster,
+    )
+
+    fun tool(t: SiteTool) = Alert(
+        AlertFeed.TOOLS, t.id, "Nova ferramenta: ${t.title}",
+        listOf(t.about, "Já está na aba TOOLS.").filter { it.isNotEmpty() }.joinToString("\n"),
+        voice(AlertFeed.TOOLS, t.id), t.url,
     )
 
     fun quote(q: Quote) = Alert(

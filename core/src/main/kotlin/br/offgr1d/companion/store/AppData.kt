@@ -20,6 +20,10 @@ data class Settings(
     val alertW4k3: Boolean = false,
     val alertQuote: Boolean = false,
     val alertActs: Boolean = false,
+    /** Ferramenta nova no site. */
+    val alertTools: Boolean = false,
+    /** Páginas do 0FF-GR1D abrem dentro do app, onde houver. */
+    val pagesInApp: Boolean = true,
     /** Vazio = todos os estados. */
     val alertUfs: List<String> = emptyList(),
     /** Já respondeu se quer avisos. */
@@ -31,7 +35,7 @@ data class Settings(
     /** Confirmou ter 18 anos ou mais. */
     val adult: Boolean = false,
 ) {
-    val anyAlert get() = alertW4k3 || alertQuote || alertActs
+    val anyAlert get() = alertW4k3 || alertQuote || alertActs || alertTools
 }
 
 @Serializable

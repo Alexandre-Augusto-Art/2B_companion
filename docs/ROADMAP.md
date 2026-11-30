@@ -32,7 +32,10 @@
 - [ ] Voz local (ouvir e falar)
 
 ## 0.4
-- [x] Vídeo do W4K3 no aviso, na conversa e na aba HOJE
+- [x] Vídeo do W4K3 no aviso e na conversa
+- [x] Abas CHAT, TOOLS e OTHERS; a aba HOJE saiu
+- [x] Lista de ferramentas vinda do site, com aviso de ferramenta nova
+- [x] Páginas do site dentro do app no Android (câmera e arquivos)
 - [x] Fotos e vídeos na conversa (vídeo: 4 quadros, sem som)
 - [x] Aviso de atos só do seu estado, com data e presencial
 - [ ] Vídeos no Windows (precisa de um decodificador)

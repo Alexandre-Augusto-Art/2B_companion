@@ -81,7 +81,7 @@ class KnowledgeTest {
         FeedParser.FEEDS.forEach { name ->
             val docs = FeedParser.parse(name, File(dir, "$name.json").readText())
             println("$name: ${docs.size}")
-            if (name != "factcheck") assertTrue(docs.isNotEmpty(), name)
+            if (name != "factcheck" && name != "tools") assertTrue(docs.isNotEmpty(), name)
         }
     }
 
@@ -97,7 +97,7 @@ class KnowledgeTest {
         val before = kb.index.docs.size
         val r = kb.update()
         assertEquals(listOf("organize"), r.ok)
-        assertEquals(5, r.failed.size)
+        assertEquals(FeedParser.FEEDS.size - 1, r.failed.size)
         assertEquals(before + 3, kb.index.docs.size)
         assertEquals("perigo", if (kb.links.analyze("https://g1obo.com")!!.verdict.name == "DANGER") "perigo" else "ok")
     }

@@ -117,7 +117,9 @@ class RenderTest {
 
     @Test fun atos() = render("atos", compact = false) { use(Tool.GEAR)!!.join() }
 
-    @Test fun hoje() = render("hoje", compact = false, tab = "HOJE") {}
+    @Test fun tools() = render("tools", compact = false, tab = "TOOLS", height = 1700) {}
+
+    @Test fun others() = render("others", compact = false, tab = "OTHERS") {}
 
     @Test fun ajustes() = render("ajustes", compact = false, tab = "AJUSTES", height = 2000) {}
 }

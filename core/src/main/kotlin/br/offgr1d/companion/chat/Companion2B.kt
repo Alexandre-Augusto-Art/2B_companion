@@ -696,6 +696,9 @@ class Companion2B(
     @Volatile private var wiping = false
 
     /** Apaga conversas, memórias, ajustes e conteúdo. Com [includeModels], apaga também os modelos. */
+    /** O que o sistema guarda fora daqui e o pânico também apaga (no Android, as páginas abertas no app). */
+    @Volatile var onWipe: (() -> Unit)? = null
+
     fun panic(includeModels: Boolean): Job = scope.launch {
         wiping = true
         try {
@@ -716,6 +719,7 @@ class Companion2B(
                 all = File(cacheDir, "llm").let { !it.exists() || it.deleteRecursively() } && all
                 all = mediaDir().let { !it.exists() || it.deleteRecursively() } && all
                 synchronized(pictures) { pictures.clear() }
+                runCatching { onWipe?.invoke() }
                 netLog.clear()
                 kb.load()
                 all

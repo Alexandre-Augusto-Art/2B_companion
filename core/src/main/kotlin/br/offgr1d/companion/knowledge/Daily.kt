@@ -75,6 +75,8 @@ class Daily(
     val reflections: List<Reflection> = emptyList(),
     val quotes: List<Quote> = emptyList(),
     val acts: List<Act> = emptyList(),
+    /** Ferramentas do site, para a aba TOOLS. */
+    val tools: List<SiteTool> = emptyList(),
 ) {
     fun upcoming(ufs: Collection<String>, today: LocalDate = todayBR()): List<Act> =
         acts.filter { it.upcoming(today) && it.inStates(ufs) }

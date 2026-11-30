@@ -10,6 +10,7 @@
 | Você baixa um modelo | pedido do arquivo | Hugging Face |
 | WEB ligada, a cada pergunta (menos papo e atalhos do site) | só o texto da pergunta | Wikipédia ou o seu SearXNG |
 | Você toca numa fonte | o link abre no navegador | o site da fonte |
+| Você abre uma ferramenta em TOOLS (Android) | a página do 0FF-GR1D abre dentro do app, sem Tor; o que a página carrega de fora (fontes, bibliotecas) também vai | GitHub Pages e quem a página chamar |
 
 Tela, fotos, vídeos, memórias e histórico nunca entram na busca. O seletor do Android entrega só o arquivo escolhido, sem acesso à galeria. O que o app pediu à rede aparece no Inspetor. Sem Tor, esses serviços
 veem seu IP.
@@ -32,3 +33,7 @@ Ajustes, memórias, cópia do conteúdo do site, os últimos 20 avisos e, se voc
   imagens, e não pega tudo. Ela não tem poder de agir, só de responder.
 - Como assistente padrão, o Android entrega a tela a cada chamada. Desligue nos ajustes do sistema se não quiser.
 - O suporte a Tor ainda não foi verificado num celular com captura de rede. Não dependa dele em situação de risco.
+
+## Páginas do site dentro do app (Android)
+
+Só páginas de alexandre-augusto-art.github.io abrem dentro do app; link para outro site vai ao navegador. A câmera só é liberada para o site do projeto, quando a página pede (F4C3 SC4N) e você deixa no aviso do Android. Fotos e vídeos que a página pede vêm do seletor do Android, só o que você escolher. Essas páginas não passam pelo Tor, mesmo com ele ligado: o app avisa no topo. Cookies, dados guardados pelas páginas e o cache somem no pânico. Em Ajustes dá para desligar e voltar a abrir no navegador.

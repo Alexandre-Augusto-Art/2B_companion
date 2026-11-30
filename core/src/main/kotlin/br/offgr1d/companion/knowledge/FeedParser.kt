@@ -1,5 +1,6 @@
 package br.offgr1d.companion.knowledge
 
+import br.offgr1d.companion.chat.Tool
 import br.offgr1d.companion.text.Text
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -14,7 +15,7 @@ object FeedParser {
     const val SITE = "https://alexandre-augusto-art.github.io/0FF-GR1D_WEB/"
 
     /** Feeds baixados do site. chatbot e factcheck também vão embutidos no app. */
-    val FEEDS = listOf("chatbot", "factcheck", "factchecks", "organize", "reflections", "motivations")
+    val FEEDS = listOf("chatbot", "factcheck", "factchecks", "organize", "reflections", "motivations", "tools")
 
     fun feedUrl(name: String) = "${SITE}data/$name.json"
 
@@ -30,6 +31,10 @@ object FeedParser {
             "lore" -> root.list("lore").mapNotNull { e ->
                 Doc("historia:${e.str("id") ?: return@mapNotNull null}", DocKind.HISTORIA, e.str("title") ?: return@mapNotNull null,
                     e.str("text") ?: return@mapNotNull null, source = "2B", keywords = e.strings("keywords"))
+            }
+            "tools" -> { // lista da aba TOOLS: só valida
+                require(tools(raw).isNotEmpty()) { "nenhuma ferramenta" }
+                emptyList()
             }
             "factcheck" -> { // configuração do analisador de links: só valida
                 require(root.list("trusted").isNotEmpty()) { "lista de sites vazia" }
@@ -123,6 +128,23 @@ object FeedParser {
         text = e.str("text") ?: return null, url = e.https("url"), source = e.str("source"),
         date = e.str("reviewed"), keywords = e.strings("keywords"),
     )
+
+    private val ASK = mapOf("news" to Tool.NEWS, "quote" to Tool.QUOTE, "acts" to Tool.ACTS, "gear" to Tool.GEAR)
+
+    /** Ferramentas da aba TOOLS. Item sem id, nome ou página válida fica de fora. */
+    fun tools(raw: String): List<SiteTool> = Json.parseToJsonElement(raw).list("tools").mapNotNull { e ->
+        val page = e.str("page") ?: return@mapNotNull null
+        val url = if (page.startsWith("https://")) page.takeIf { ".." !in it && ' ' !in it } else siteFile(page)
+        val title = e.str("title")?.take(40) ?: return@mapNotNull null
+        SiteTool(
+            id = e.str("id")?.take(60) ?: return@mapNotNull null, title = title, url = url ?: return@mapNotNull null,
+            about = e.str("about")?.take(120).orEmpty(),
+            glyph = e.str("glyph")?.take(8) ?: title.filter { it.isLetterOrDigit() }.take(5),
+            code = e.str("code")?.take(2) ?: title.filter { it.isLetterOrDigit() }.take(2),
+            color = e.str("color")?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { 0xFF000000L or it },
+            motif = e.str("motif"), tool = e.str("ask")?.let(ASK::get),
+        )
+    }.distinctBy { it.id }
 
     private fun JsonElement.list(key: String): JsonArray =
         (this as? JsonObject)?.get(key) as? JsonArray ?: error("faltou a lista \"$key\"")

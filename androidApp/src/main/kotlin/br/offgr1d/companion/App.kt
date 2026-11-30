@@ -37,7 +37,7 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
             modelDir = File(noBackupFilesDir, "models"),
             cacheDir = cacheDir,
             engineFactory = { LiteRtEngine() },
-        )
+        ).also { c -> c.onWipe = { WebActivity.wipe(this) } }
     }
 
     override fun onCreate() {

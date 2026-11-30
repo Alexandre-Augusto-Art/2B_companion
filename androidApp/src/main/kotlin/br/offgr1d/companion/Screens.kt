@@ -87,7 +87,14 @@ abstract class BaseActivity : ComponentActivity() {
     }
 
     protected fun actions(alerts: AlertActions? = null, extra: @Composable ColumnScope.() -> Unit = {}) = PlatformActions(
-        openUrl = { url -> if (url.startsWith("https://")) open(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+        openUrl = { url ->
+            when {
+                !url.startsWith("https://") -> {}
+                companion.state.value.settings.pagesInApp && WebActivity.allowed(url) -> open(WebActivity.intent(this, url))
+                else -> open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+        },
+        inAppPages = true,
         captureScreen = ::captureScreen,
         alerts = alerts,
         autoScreenNote = "Ao tocar na bolha. O Android pede autorização uma vez e mostra o aviso enquanto estiver ligado; ao bloquear " +

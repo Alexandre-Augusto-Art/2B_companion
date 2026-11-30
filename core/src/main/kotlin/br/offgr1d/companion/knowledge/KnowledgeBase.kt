@@ -30,6 +30,7 @@ class KnowledgeBase(
         var reflections = emptyList<Reflection>()
         var quotes = emptyList<Quote>()
         var acts = emptyList<Act>()
+        var tools = emptyList<SiteTool>()
         for (name in FeedParser.FEEDS) {
             val cached = runCatching { store.read(blob(name))?.toString(Charsets.UTF_8) }.getOrNull()
             val parsed = cached?.let { runCatching { FeedParser.parse(name, it) }.getOrNull() }
@@ -39,13 +40,16 @@ class KnowledgeBase(
                 "motivations" -> quotes = FeedParser.quotes(cached)
                 "organize" -> acts = FeedParser.acts(cached)
             }
+            if (name == "tools") {
+                tools = (cached?.takeIf { parsed != null } ?: seed(name))?.let { runCatching { FeedParser.tools(it) }.getOrNull() }.orEmpty()
+            }
             if (name == "factcheck") {
                 val cfg = cached?.let { runCatching { LinkConfig.parse(it) }.getOrNull() }?.takeIf { it.trusted.isNotEmpty() }
                 links = LinkAnalyzer(cfg ?: LinkConfig.parse(seed("factcheck")!!))
             }
         }
         index = KnowledgeIndex(docs.distinctBy { it.id })
-        daily = Daily(reflections, quotes, acts)
+        daily = Daily(reflections, quotes, acts, tools)
     }
 
     /** Baixado há pouco nesta sessão: não precisa pedir de novo. */

@@ -379,6 +379,37 @@ class DailyTest {
         assertEquals(null, a.state.value.screen)
     }
 
+    @Test fun `ferramentas vêm do site e ferramenta nova vira aviso`() {
+        val raw = """{"tools":[{"id":"a","title":"A","page":"a.html","ask":"news","color":"#112233","motif":"orbs"},
+            {"id":"x","title":"X","page":"https://outro.org/x"},{"id":"b","title":"B","page":"../b.html"},{"title":"sem id","page":"c.html"},
+            {"id":"a","title":"repetida","page":"d.html"}]}"""
+        val t = FeedParser.tools(raw)
+        assertEquals(listOf("a", "x"), t.map { it.id })
+        assertEquals(FeedParser.SITE + "a.html", t[0].url)
+        assertEquals(Tool.NEWS, t[0].tool)
+        assertEquals(0xFF112233L, t[0].color)
+        assertEquals(null, t[1].tool)
+
+        val s = Settings(alertTools = true)
+        val first = Alerts.collect(AlertState(), Daily(tools = t), s, setOf("tools"), today)
+        assertTrue(first.second.isEmpty(), "na primeira vez só marca o que já existe")
+        val more = FeedParser.tools(raw.replace("{\"id\":\"x\"", "{\"id\":\"novo\",\"title\":\"N0V4\",\"page\":\"n.html\",\"about\":\"Teste\"},{\"id\":\"x\""))
+        val fresh = Alerts.collect(first.first, Daily(tools = more), s, setOf("tools"), today).second.single()
+        assertEquals("Nova ferramenta: N0V4", fresh.title)
+        assertEquals(FeedParser.SITE + "n.html", fresh.url)
+        assertTrue(Alerts.collect(first.first, Daily(tools = more), s.copy(alertTools = false), setOf("tools"), today).second.isEmpty())
+    }
+
+    @Test fun `a lista embutida tem todas as ferramentas do site`() {
+        val seed = javaClass.getResourceAsStream("/seed/tools.json")!!.readBytes().toString(Charsets.UTF_8)
+        val t = FeedParser.tools(seed)
+        assertEquals(15, t.size)
+        assertEquals(listOf(Tool.NEWS, Tool.QUOTE, Tool.ACTS, Tool.GEAR), t.mapNotNull { it.tool })
+        assertTrue(t.all { it.url.startsWith("https://alexandre-augusto-art.github.io/") }, t.map { it.url }.toString())
+        val site = File("../../0FF-GR1D_WEB/data/tools.json")
+        if (site.isFile) assertEquals(site.readText(), seed, "a lista embutida tem que ser igual à do site")
+    }
+
     @Test fun `muitos atos viram um aviso só`() {
         val d = daily(organize(*(1..20).map { act("a$it", "SP") }.toTypedArray()))
         val a = Alerts.acts(d.upcoming(emptyList(), today), today)!!
