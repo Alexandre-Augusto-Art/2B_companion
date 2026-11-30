@@ -142,8 +142,10 @@ private enum class Other(val label: String, val glyph: String, val code: String,
 fun CompanionApp(app: Companion2B, platform: PlatformActions, compact: Boolean = false, onClose: (() -> Unit)? = null, startTab: String? = null) {
     val state by app.state.collectAsState()
     val startOther = Other.entries.firstOrNull { it.label == startTab }
-    var tab by rememberSaveable { mutableStateOf((if (startOther != null) Tab.OTHERS else Tab.entries.firstOrNull { it.label == startTab } ?: Tab.CHAT).name) }
+    var tab by rememberSaveable { mutableStateOf((if (startOther != null) Tab.OTHERS else if (startTab?.startsWith("TOOL:") == true) Tab.TOOLS else Tab.entries.firstOrNull { it.label == startTab } ?: Tab.CHAT).name) }
     var other by rememberSaveable { mutableStateOf(startOther?.name) }
+    // Ferramenta aberta em TOOLS, pelo id da lista do site. "TOOL:<id>" abre direto (testes).
+    var openTool by rememberSaveable { mutableStateOf(startTab?.removePrefix("TOOL:")?.takeIf { startTab.startsWith("TOOL:") }) }
     val current = if (compact) Tab.CHAT else Tab.valueOf(tab)
     LaunchedEffect(state.chatFocus) { if (state.chatFocus > 0) tab = Tab.CHAT.name }
     LaunchedEffect(current, state.alerts) { if (current == Tab.CHAT) app.markAlertsRead() }
@@ -152,7 +154,9 @@ fun CompanionApp(app: Companion2B, platform: PlatformActions, compact: Boolean =
         Surface(color = Palette.Bg, contentColor = Palette.Text, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Header(state, platform, onClose)
-                if (!compact) TabBar(current) { t -> if (t == current && t == Tab.OTHERS) other = null; tab = t.name }
+                if (!compact) TabBar(current) { t -> if (t == current && t == Tab.OTHERS) other = null
+                    if (t == current && t == Tab.TOOLS) openTool = null
+                    tab = t.name }
                 state.notice?.let { n ->
                     Row(Modifier.fillMaxWidth().background(Palette.Panel).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(n, Modifier.weight(1f), color = Palette.Yellow, fontSize = 13.sp)
@@ -162,7 +166,7 @@ fun CompanionApp(app: Companion2B, platform: PlatformActions, compact: Boolean =
                 Box(Modifier.weight(1f)) {
                     when (current) {
                         Tab.CHAT -> Chat(app, state, platform, compact)
-                        Tab.TOOLS -> ToolsScreen(app, state, platform) { tab = Tab.CHAT.name }
+                        Tab.TOOLS -> ToolsScreen(app, state, platform, openTool) { openTool = it }
                         Tab.OTHERS -> when (other?.let(Other::valueOf)) {
                             null -> TileGrid(Other.entries.map { it.tile }, { t -> other = Other.entries.first { it.label == t.title }.name })
                             Other.MODELS -> Sub("MODELOS", { other = null }) { Models(app, state) }
@@ -210,7 +214,10 @@ private fun Sub(title: String, back: () -> Unit, content: @Composable () -> Unit
 
 /** As ferramentas do site: as da 2B abrem a conversa, as outras abrem a página. */
 @Composable
-private fun ToolsScreen(app: Companion2B, state: UiState, platform: PlatformActions, openChat: () -> Unit) {
+private fun ToolsScreen(app: Companion2B, state: UiState, platform: PlatformActions, open: String?, onOpen: (String?) -> Unit) {
+    val opened = state.daily.tools.firstOrNull { it.id == open }
+    val ask = opened?.tool
+    if (opened != null && ask != null) return Sub(opened.title, { onOpen(null) }) { ToolPage(ask, app, state, platform, opened.url) }
     val today = todayBR().toString()
     val last = state.daily.reflections.firstOrNull()?.date
     val (fresh, caption) = when {
@@ -220,10 +227,10 @@ private fun ToolsScreen(app: Companion2B, state: UiState, platform: PlatformActi
         else -> 0.6f to "ÚLTIMO SINAL ${brDate(last)} · toque para atualizar"
     }
     val tiles = remember(state.daily.tools) { state.daily.tools.map { it.tile() } }
+    val ids = remember(state.daily.tools) { state.daily.tools.associate { it.title to it.id } }
     TileGrid(tiles, { t ->
-        val tool = t.tool
-        if (tool != null) { if (!state.busy && app.use(tool) != null) openChat() }
-        else t.page?.let(platform.openUrl)
+        // As da 2B abrem aqui mesmo; a conversa só mostra se a pessoa pedir por lá.
+        if (t.tool != null) onOpen(ids[t.title]) else t.page?.let(platform.openUrl)
     }) {
         SignalHeader(tiles.size, fresh, caption, { if (state.status.isEmpty()) app.updateContent() }) { m -> platform.avatar(state.mood, m) }
     }

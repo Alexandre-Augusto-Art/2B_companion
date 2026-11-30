@@ -85,6 +85,8 @@ class WebActivity : ComponentActivity() {
             this.settings.allowContentAccess = false
             this.settings.setSupportMultipleWindows(false)
             this.settings.mediaPlaybackRequiresUserGesture = true
+            // O site reconhece a 2B (js/in-app.js) e esconde o que esta tela já tem: cabeçalho, voltar, rodapé, chatbot.
+            this.settings.userAgentString = this.settings.userAgentString + " $APP_MARK"
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url.toString()
@@ -191,6 +193,7 @@ class WebActivity : ComponentActivity() {
     companion object {
         private const val URL = "url"
         private const val HOST = "alexandre-augusto-art.github.io"
+        const val APP_MARK = "0FFGR1D-2B/1"
 
         /** Só páginas do próprio projeto abrem dentro do app. */
         fun allowed(url: String) = url.startsWith("https://$HOST/") && ".." !in url

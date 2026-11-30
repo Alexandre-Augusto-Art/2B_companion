@@ -121,5 +121,9 @@ class RenderTest {
 
     @Test fun others() = render("others", compact = false, tab = "OTHERS") {}
 
+    @Test fun ferramentaW4k3() = render("tool-w4k3", compact = false, tab = "TOOL:w4k3", height = 1600) {}
+
+    @Test fun ferramentaAtos() = render("tool-atos", compact = false, tab = "TOOL:organize", height = 1400) {}
+
     @Test fun ajustes() = render("ajustes", compact = false, tab = "AJUSTES", height = 2000) {}
 }

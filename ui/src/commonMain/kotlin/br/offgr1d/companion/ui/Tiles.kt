@@ -183,7 +183,7 @@ fun TileCard(tile: Tile, index: Int, onClick: () -> Unit, modifier: Modifier = M
                 drawText(fitted, Color(0xFF22D3EE).copy(alpha = 0.55f), at + Offset(jitter, jitter * 0.5f))
                 drawText(fitted, tile.accent, at)
             }
-            val badge = if (tile.tool != null) "2B" else if (tile.page != null) "SITE" else null
+            val badge = if (tile.tool != null) "APP" else if (tile.page != null) "SITE" else null
             if (badge != null) Box(
                 Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color(0xCC000000), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
             ) { Text(badge, color = if (tile.tool != null) Palette.Green else TileLabel, fontSize = 9.sp, fontFamily = FontFamily.Monospace) }
