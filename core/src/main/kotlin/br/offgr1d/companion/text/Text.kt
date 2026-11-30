@@ -25,6 +25,9 @@ object Text {
         .filter { it.length > 1 && it !in STOPWORDS }
         .map { stem(it) }
 
+    /** Palavras úteis sem cortar plural, para busca em outro site. */
+    fun keywords(s: String): String = normalize(s).split(' ').filter { it.length > 1 && it !in STOPWORDS }.joinToString(" ")
+
     private fun stem(t: String): String = when {
         t.length > 5 && t.endsWith("oes") -> t.dropLast(3) + "ao"
         t.length > 4 && t.endsWith("s") && !t.endsWith("ss") -> t.dropLast(1)

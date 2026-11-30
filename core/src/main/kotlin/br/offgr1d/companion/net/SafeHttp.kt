@@ -63,7 +63,8 @@ class SafeHttp(val log: NetLog, private val torEnabled: () -> Boolean) {
                 conn.connectTimeout = if (tor) 60_000 else 20_000
                 conn.readTimeout = 60_000
                 conn.useCaches = false
-                conn.setRequestProperty("User-Agent", "2B-companion")
+                // A Wikipédia limita quem não se identifica. O endereço é do projeto, igual para todo mundo: não diz quem usa.
+                conn.setRequestProperty("User-Agent", "2B-companion (https://github.com/Alexandre-Augusto-Art/2B_companion)")
                 conn.setRequestProperty("Accept-Language", "pt-BR")
                 if (offset > 0) conn.setRequestProperty("Range", "bytes=$offset-")
                 val code = conn.responseCode

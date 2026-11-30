@@ -274,6 +274,7 @@ private fun Chat(app: Companion2B, state: UiState, platform: PlatformActions, co
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(state.messages) { Bubble(it, app, platform) }
             if (state.askAdult) item { AskAdult(app) }
+            if (state.askResearch != null && !state.busy) item { AskResearch(app) }
             platform.alerts?.takeIf { !compact && !state.settings.alertsAsked }?.let { a -> item { AskAlerts(app, state, a) } }
         }
         state.screen?.let { s ->
@@ -292,7 +293,6 @@ private fun Chat(app: Companion2B, state: UiState, platform: PlatformActions, co
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             platform.pickMedia?.let { pick -> Chip(platform.pickLabel, false, enabled = !state.busy) { pick() } }
-            Tool.entries.forEach { t -> Chip(t.label, false, enabled = !state.busy) { app.use(t) } }
             Chip(if (state.settings.web) "WEB: LIGADA" else "WEB: DESLIGADA", state.settings.web) { app.setWeb(!state.settings.web) }
             platform.captureScreen?.let { capture -> Chip("LER TELA", false) { capture() } }
             Chip("LIMPAR", false, enabled = !state.busy) { app.clearChat() }
@@ -370,6 +370,18 @@ private fun AskAdult(app: Companion2B) {
     Row(Modifier.fillMaxWidth().border(1.dp, Palette.Line, RoundedCornerShape(10.dp)).padding(4.dp)) {
         TextButton(onClick = { app.confirmAdult(true) }) { Mono("TENHO 18 OU MAIS", Palette.Green) }
         TextButton(onClick = { app.confirmAdult(false) }) { Mono("CANCELAR", Palette.Dim) }
+    }
+}
+
+@Composable
+private fun AskResearch(app: Companion2B) {
+    Column(Modifier.fillMaxWidth().border(1.dp, Palette.Cyan, RoundedCornerShape(10.dp)).padding(12.dp)) {
+        Text("Quer que eu pesquise antes de responder quando você perguntar sobre empresas, governos, gente pública e notícias? Eu leio o que achar, faço uma análise crítica e te respondo com as fontes.")
+        Text("Sai do aparelho só o assunto da pergunta, para a Wikipédia ou o seu SearXNG. Dá para mudar em Ajustes.", color = Palette.Dim, fontSize = 12.sp)
+        Row {
+            TextButton(onClick = { app.allowResearch(true) }) { Mono("PESQUISAR", Palette.Cyan) }
+            TextButton(onClick = { app.allowResearch(false) }) { Mono("AGORA NÃO", Palette.Dim) }
+        }
     }
 }
 
@@ -452,6 +464,9 @@ private fun SettingsScreen(app: Companion2B, state: UiState, platform: PlatformA
     var askPanic by remember { mutableStateOf(false) }
 
     Mono("CONVERSA", Palette.Green)
+    Toggle("Pesquisa crítica", s.research, "Ligado: quando você pergunta sobre empresas, governos, gente pública e notícias, a 2B pesquisa na Wikipédia ou no seu SearXNG e analisa antes de responder. Sai só o assunto da pergunta.") {
+        app.saveSettings(s.copy(research = it, researchAsked = true))
+    }
     Toggle("Buscar na web", s.web, "Ligado: o texto de cada pergunta vai para a Wikipédia ou o seu SearXNG. Papo, atalhos do site e memórias não vão.") { app.setWeb(it) }
     if (platform.captureScreen != null) Toggle("Ler a tela sozinha", s.autoScreen, platform.autoScreenNote) { app.saveSettings(s.copy(autoScreen = it)) }
     Toggle("Limpar a conversa sozinha", s.autoClear, "Um minuto depois de você sair da 2B.") {

@@ -20,7 +20,9 @@ class WebSearch(private val fetch: (url: String, purpose: String) -> String) {
 
     /** @param searxUrl instância SearXNG da pessoa; vazio usa a Wikipédia. */
     fun search(query: String, searxUrl: String, limit: Int = 3): List<WebResult> {
-        val q = URLEncoder.encode(Text.cut(query.trim(), 200), "UTF-8")
+        // "o que você acha da Palantir" vira "palantir": a Wikipédia busca melhor só com as palavras que importam.
+        val words = Text.keywords(query).ifBlank { query.trim() }
+        val q = URLEncoder.encode(Text.cut(words, 200), "UTF-8")
         return if (searxUrl.isBlank()) {
             parseWikipedia(fetch("$WIKI?action=query&generator=search&gsrsearch=$q&gsrlimit=$limit&prop=extracts%7Cinfo" +
                 "&exintro=1&explaintext=1&exlimit=$limit&inprop=url&format=json&formatversion=2", "busca na Wikipédia"), limit)

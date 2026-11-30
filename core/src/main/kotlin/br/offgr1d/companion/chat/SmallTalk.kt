@@ -14,7 +14,7 @@ object SmallTalk {
     )
     private val FUN = Regex(
         "\\b(piada|conta (uma|algo)|filmes?|series?|musicas?|livros?|jogos?|games?|anime|receita|jantar|almoco|cafe|hobby|" +
-            "seu (nome|gosto|favorito)|sua (cor|musica|comida)|voce (gosta|curte|prefere|sente|sonha|dorme)|o que voce (acha|faz|gosta)|quem e voce)\\b",
+            "seu (nome|gosto|favorito)|sua (cor|musica|comida)|voce (gosta|curte|prefere|sente|sonha|dorme)|o que voce (faz|gosta)|o que voce acha (de mim|disso|dessa|desse|da gente)|quem e voce)\\b",
     )
 
     /** Assunto sério vence: aí valem fontes, guias e avisos. */

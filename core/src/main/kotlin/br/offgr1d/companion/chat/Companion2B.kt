@@ -29,6 +29,7 @@ import br.offgr1d.companion.store.BlobStore
 import br.offgr1d.companion.store.SavedMessage
 import br.offgr1d.companion.store.Settings
 import br.offgr1d.companion.text.Text
+import br.offgr1d.companion.web.Research
 import br.offgr1d.companion.web.WebSearch
 import java.io.File
 import kotlin.coroutines.coroutineContext
@@ -88,6 +89,8 @@ data class UiState(
     val chatFocus: Int = 0,
     /** Esperando a pessoa confirmar que tem 18 anos ou mais. */
     val askAdult: Boolean = false,
+    /** Pergunta que esperou a pessoa dizer se a 2B pode pesquisar na web. */
+    val askResearch: String? = null,
     val settings: Settings = Settings(),
     val memories: List<String> = emptyList(),
     val docs: Int = 0,
@@ -118,6 +121,7 @@ class Companion2B(
     private val models = ModelStore(modelDir, http)
     private val isReady = modelReady ?: models::isReady
     private val web = WebSearch(http)
+    private val research = Research(http)
     private val kb = KnowledgeBase(store, fetch = fetch ?: { http.text(it, "atualizar conteúdo do 0FF-GR1D") })
 
     private val _state = MutableStateFlow(UiState())
@@ -277,18 +281,37 @@ class Companion2B(
         val links = kb.links.analyzeAll(question + "\n" + screen?.text.orEmpty())
         val chat = casual && screen == null && links.isEmpty()
         val hits = if (chat || onlyMedia) emptyList() else kb.index.search(question)
+        val settings = _state.value.settings
+        // Opinião ou informação sobre algo do mundo: pesquisa na hora e analisa, em vez de responder de memória.
+        val inquiry = !chat && !onlyMedia && !crisis && screen == null && links.isEmpty() &&
+            PromptBuilder.wantsResearch(question) && Research.topic(question).isNotBlank()
+        val researching = inquiry && (useWeb || settings.research)
+        if (inquiry && !researching && !settings.researchAsked) _state.update { it.copy(askResearch = question) }
         var webFailed: String? = null
-        val results = if (!useWeb || crisis || chat || onlyMedia) emptyList() else {
-            _state.update { it.copy(status = "buscando na web") }
-            runCatching { withContext(Dispatchers.IO) { web.search(question, _state.value.settings.searxUrl) } }
-                .getOrElse { webFailed = it.message; emptyList() }
+        var power: Boolean? = null
+        val results = when {
+            researching -> {
+                _state.update { it.copy(status = "pesquisando") }
+                val r = runCatching { withContext(Dispatchers.IO) { research.run(question, settings.searxUrl) } }
+                    .getOrElse { webFailed = it.message; null }
+                if (r != null && r.results.isNotEmpty()) power = r.power || PromptBuilder.isAboutPower(question)
+                r?.results.orEmpty()
+            }
+            !useWeb || crisis || chat || onlyMedia -> emptyList()
+            else -> {
+                _state.update { it.copy(status = "buscando na web") }
+                runCatching { withContext(Dispatchers.IO) { web.search(question, settings.searxUrl) } }
+                    .getOrElse { webFailed = it.message; emptyList() }
+            }
         }
         if (webFailed != null) notice("A busca na web falhou: $webFailed")
+        if (researching && results.isEmpty() && webFailed == null) notice("Não achei nada sobre isso na pesquisa. Respondo com o que sei.")
+        if (power == true) _state.update { it.copy(status = "analisando") }
 
         val spec = model()
         val hasModel = isReady(spec)
         val prompt = PromptBuilder.build(question, hits, results, links, screen, history, _state.value.memories, spec.vision && hasModel,
-            alerts = alerts, casual = chat, aigf = _state.value.settings.aigf, address = _state.value.settings.address)
+            alerts = alerts, casual = chat, aigf = _state.value.settings.aigf, address = _state.value.settings.address, critical = power)
         if (prompt.ordersRemoved) notice("Cuidado: este conteúdo tinha texto tentando dar ordens à IA. Tirei esse trecho.")
         _state.update {
             it.copy(trace = Trace(prompt.request.system, prompt.request.user, prompt.request.history.size, prompt.request.image != null, hasModel))
@@ -427,7 +450,7 @@ class Companion2B(
 
     fun clearChat() {
         if (_state.value.busy) return
-        _state.update { it.copy(messages = listOf(ChatMessage(false, Persona.greeting(it.settings.aigf))), trace = null, screen = null, askAdult = false) }
+        _state.update { it.copy(messages = listOf(ChatMessage(false, Persona.greeting(it.settings.aigf))), trace = null, screen = null, askAdult = false, askResearch = null) }
         markAlertsRead()
         scope.launch(Dispatchers.IO) { data.saveHistory(emptyList()) }
     }
@@ -532,6 +555,14 @@ class Companion2B(
         }
         _state.update { it.copy(messages = it.messages + ChatMessage(true, command) + ChatMessage(false, reply), notice = null) }
         return Job().apply { complete() }
+    }
+
+    /** Resposta ao convite para pesquisar: com sim, a pergunta que esperava é feita de novo, agora com pesquisa. */
+    fun allowResearch(yes: Boolean) {
+        val question = _state.value.askResearch
+        _state.update { it.copy(askResearch = null) }
+        saveSettings(_state.value.settings.copy(research = yes, researchAsked = true))
+        if (yes && question != null) send(question)
     }
 
     fun confirmAdult(yes: Boolean) {

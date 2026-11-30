@@ -407,7 +407,8 @@ class DailyTest {
         assertEquals(listOf(Tool.NEWS, Tool.QUOTE, Tool.ACTS, Tool.GEAR), t.mapNotNull { it.tool })
         assertTrue(t.all { it.url.startsWith("https://alexandre-augusto-art.github.io/") }, t.map { it.url }.toString())
         val site = File("../../0FF-GR1D_WEB/data/tools.json")
-        if (site.isFile) assertEquals(site.readText(), seed, "a lista embutida tem que ser igual à do site")
+        fun lf(s: String) = s.replace("\r", "")
+        if (site.isFile) assertEquals(lf(site.readText()), lf(seed), "a lista embutida tem que ser igual à do site")
     }
 
     @Test fun `muitos atos viram um aviso só`() {

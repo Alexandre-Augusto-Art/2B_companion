@@ -8,12 +8,14 @@
 | Avisos ligados, cerca de uma vez por hora | pedido dos mesmos arquivos; os estados que você escolheu não vão | GitHub Pages |
 | Aviso do W4K3 chega, ou você toca em ASSISTIR | a capa e o vídeo do dia; o vídeo não baixa sozinho em dados móveis | GitHub Pages |
 | Você baixa um modelo | pedido do arquivo | Hugging Face |
-| WEB ligada, a cada pergunta (menos papo e atalhos do site) | só o texto da pergunta | Wikipédia ou o seu SearXNG |
+| WEB ligada, a cada pergunta (menos papo e atalhos do site) | só as palavras principais da pergunta | Wikipédia ou o seu SearXNG |
+| Pesquisa crítica ligada (ou WEB ligada), quando você pergunta sobre empresa, governo, gente pública ou notícia | só o assunto ("palantir"), sem as palavras de conversa; 3 a 5 pedidos por pergunta | Wikipédia em português e inglês, e o seu SearXNG se houver |
 | Você toca numa fonte | o link abre no navegador | o site da fonte |
 | Você abre uma ferramenta em TOOLS (Android) | a página do 0FF-GR1D abre dentro do app, sem Tor; o que a página carrega de fora (fontes, bibliotecas) também vai | GitHub Pages e quem a página chamar |
 
 Tela, fotos, vídeos, memórias e histórico nunca entram na busca. O seletor do Android entrega só o arquivo escolhido, sem acesso à galeria. O que o app pediu à rede aparece no Inspetor. Sem Tor, esses serviços
-veem seu IP.
+veem seu IP. Os pedidos se identificam como `2B-companion` com o endereço do projeto no GitHub, como a Wikipédia pede: é igual
+para todo mundo e não diz quem usa.
 
 ## O que fica guardado
 

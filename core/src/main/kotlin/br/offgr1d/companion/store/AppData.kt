@@ -15,6 +15,10 @@ data class Settings(
     val blockScreenshots: Boolean = true,
     /** Opções que ficam ligadas até a pessoa desligar. */
     val web: Boolean = false,
+    /** Pesquisa na web antes de responder sobre empresas, governos, gente pública e notícias, e faz a análise crítica. */
+    val research: Boolean = false,
+    /** Já respondeu se a 2B pode pesquisar. */
+    val researchAsked: Boolean = false,
     val autoScreen: Boolean = false,
     val autoClear: Boolean = false,
     val alertW4k3: Boolean = false,

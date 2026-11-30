@@ -126,6 +126,15 @@ class RealModelTest {
                 scope.cancel()
                 return@runBlocking
             }
+            if (System.getenv("CRITIC") == "1") { // pesquisa de verdade na Wikipédia
+                app.saveSettings(Settings(modelId = spec.id, research = true, researchAsked = true))
+                talk("o que você acha da palantir?")
+                talk("o que você acha do ifood?")
+                talk("me fala sobre a vale")
+                withTimeout(30_000) { app.panic(includeModels = false).join() }
+                scope.cancel()
+                return@runBlocking
+            }
             if (System.getenv("AIGF") == "1") {
                 app.send("#AIGF")!!.join()
                 app.confirmAdult(true)

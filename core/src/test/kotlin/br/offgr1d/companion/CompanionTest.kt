@@ -5,6 +5,7 @@ import br.offgr1d.companion.chat.Crisis
 import br.offgr1d.companion.chat.Mood
 import br.offgr1d.companion.chat.OrderGuard
 import br.offgr1d.companion.chat.PromptBuilder
+import br.offgr1d.companion.chat.SmallTalk
 import br.offgr1d.companion.chat.Source
 import br.offgr1d.companion.llm.LlmEngine
 import br.offgr1d.companion.llm.LlmRequest
@@ -19,6 +20,8 @@ import br.offgr1d.companion.screen.ScreenContext
 import br.offgr1d.companion.store.BlobCipher
 import br.offgr1d.companion.store.BlobStore
 import br.offgr1d.companion.store.Settings
+import br.offgr1d.companion.web.Research
+import br.offgr1d.companion.web.WebResult
 import br.offgr1d.companion.web.WebSearch
 import java.io.File
 import java.io.IOException
@@ -360,5 +363,53 @@ class CompanionTest {
         assertFailsWith<IOException> { s.download(m) {} }
         assertFalse(s.isReady(m))
         assertEquals(0, s.partialBytes(m))
+    }
+
+    @Test fun `pergunta sobre poder pede análise crítica`() {
+        fun build(q: String, web: List<WebResult> = emptyList(), critical: Boolean? = null, casual: Boolean = false) =
+            PromptBuilder.build(q, emptyList(), web, emptyList(), null, emptyList(), emptyList(), false, casual = casual, critical = critical)
+        assertTrue(PromptBuilder.wantsResearch("o que você acha da palantir?"))
+        assertTrue(PromptBuilder.wantsResearch("quem manda na vale?"))
+        assertFalse(PromptBuilder.wantsResearch("tô cansada hoje"))
+        assertFalse(build("o que você acha da palantir?").critical) // sem pesquisa, o nome sozinho não diz que é empresa
+        val gov = build("o que o governo faz com meus dados?")
+        assertTrue(gov.critical && "regra 9" in gov.request.user && "8 frases" in gov.request.user)
+        assertTrue("9. Empresa, governo" in gov.request.system)
+        assertFalse(build("o governo é chato kkk", casual = true).critical)
+        // A pesquisa diz que é empresa: a 2B recebe o método e os trechos maiores.
+        val long = "x".repeat(1000) // maior que o trecho comum de web (600)
+        val p = build("o que você acha da palantir?", listOf(WebResult("Palantir", long, "https://pt.wikipedia.org/wiki/Palantir", "Wikipédia")), critical = true)
+        assertTrue(p.critical && "quem lucra" in p.request.user && long in p.request.user)
+    }
+
+    @Test fun `pesquisa leva só o assunto e acha as críticas`() {
+        assertEquals("palantir", Research.topic("O que você acha da Palantir?"))
+        assertEquals("governo bolsonaro", Research.topic("me fala sobre o governo Bolsonaro"))
+        val pt = """{"query":{"pages":[{"title":"Palantir Technologies","fullurl":"https://pt.wikipedia.org/wiki/Palantir_Technologies",
+            "langlinks":[{"lang":"en","title":"Palantir"}],
+            "extract":"A Palantir é uma empresa de software dos Estados Unidos.\n\n== História ==\nFundada em 2003.\n\n== Controvérsias ==\n${"Contrato com o ICE para deportações. ".repeat(8)}\n=== Polícia ===\nPoliciamento preditivo.\n\n== Ver também ==\nNada."}]}}"""
+        val en = """{"query":{"pages":[{"title":"Palantir","fullurl":"https://en.wikipedia.org/wiki/Palantir",
+            "extract":"Palantir is an American company.\n\n== Products ==\nGotham.\n\n== Controversies ==\n${"Israel partnership and NHS contract. ".repeat(8)}\n\n== References ==\nx"}]}}"""
+        val urls = ArrayList<String>()
+        val r = Research { url, _ -> urls += url; if ("//pt." in url) pt else en }.run("o que você acha da Palantir?", "")
+        assertTrue(r.power)
+        assertEquals(listOf("Palantir Technologies", "Palantir Technologies: críticas e controvérsias", "Palantir: critics and controversies"), r.results.map { it.title })
+        assertTrue("Policiamento preditivo" in r.results[1].text && "Fundada" !in r.results[1].text && "Nada" !in r.results[1].text)
+        assertTrue(urls.all { "voc" !in it && "acha" !in it })
+        // Em inglês, vai direto ao artigo ligado ao português, sem buscar de novo.
+        assertTrue(urls.any { it.startsWith("https://en.wikipedia.org/") && "titles=Palantir&" in it })
+        assertTrue(urls.none { it.startsWith("https://en.wikipedia.org/") && "gsrsearch" in it })
+    }
+
+    @Test fun `escolha do artigo pula desambiguação e prefere empresa`() {
+        val raw = """{"query":{"pages":[
+            {"index":1,"title":"Palantír","extract":"Um palantír é uma bola de cristal de O Senhor dos Anéis."},
+            {"index":2,"title":"Meta","pageprops":{"disambiguation":""},"extract":"Meta pode referir-se a: empresa."},
+            {"index":3,"title":"Palantir Technologies","extract":"Palantir Technologies é uma empresa de software."}]}}"""
+        assertEquals("Palantir Technologies", Research.pick(raw))
+        assertEquals("Palantír", Research.pick(raw.replace("é uma empresa de software", "é um livro")))
+        assertTrue(SmallTalk.isCasual("o que você acha de mim?"))
+        assertFalse(SmallTalk.isCasual("o que você acha da palantir?"))
+        assertEquals("", Research.topic("o que você acha disso?"))
     }
 }
