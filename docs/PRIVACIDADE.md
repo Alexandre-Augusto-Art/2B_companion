@@ -11,6 +11,7 @@
 | WEB ligada, a cada pergunta (menos papo e atalhos do site) | só as palavras principais da pergunta | Wikipédia ou o seu SearXNG |
 | Pesquisa crítica ligada (ou WEB ligada), quando você pergunta sobre empresa, governo, gente pública ou notícia | só o assunto ("palantir"), sem as palavras de conversa; 3 a 5 pedidos por pergunta | Wikipédia em português e inglês, e o seu SearXNG se houver |
 | Você manda um link para checar (Android, com páginas dentro do app e sem Tor) | a página do Fact Check abre escondida e recebe só o link; a análise roda no aparelho e o site do link não é aberto | GitHub Pages (a página) |
+| Mãos no PC ligadas (Windows), você pede uma tarefa | o pedido vai para o Hermes neste PC (`127.0.0.1`); a 2B recusa outro endereço. O que o Hermes manda para fora depende do modelo e das ferramentas configurados nele | o próprio PC (e quem o Hermes chamar) |
 | Você toca numa fonte | o link abre no navegador | o site da fonte |
 | Você abre uma ferramenta em TOOLS (Android) | a página do 0FF-GR1D abre dentro do app, sem Tor; o que a página carrega de fora (fontes, bibliotecas) também vai | GitHub Pages e quem a página chamar |
 

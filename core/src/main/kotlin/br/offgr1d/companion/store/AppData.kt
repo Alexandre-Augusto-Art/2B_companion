@@ -38,6 +38,11 @@ data class Settings(
     val address: String = "",
     /** Confirmou ter 18 anos ou mais. */
     val adult: Boolean = false,
+    /** Mãos no PC: pedidos para o computador vão para o Hermes Agent local (Windows). */
+    val hermes: Boolean = false,
+    val hermesUrl: String = "http://127.0.0.1:8642",
+    /** A API_SERVER_KEY do Hermes. Fica cifrada com os ajustes. */
+    val hermesKey: String = "",
 ) {
     val anyAlert get() = alertW4k3 || alertQuote || alertActs || alertTools
 }

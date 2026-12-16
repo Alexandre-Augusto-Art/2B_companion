@@ -21,6 +21,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import br.offgr1d.companion.agent.Hermes
 import br.offgr1d.companion.chat.Companion2B
 import br.offgr1d.companion.llm.LiteRtEngine
 import br.offgr1d.companion.screen.Attachment
@@ -56,6 +57,7 @@ fun createCompanion(root: File = dataRoot()): Companion2B = Companion2B(
     modelDir = File(root, "models"),
     cacheDir = File(root, "cache"),
     engineFactory = { LiteRtEngine() },
+    hermes = Hermes(),
 )
 
 /** Captura o monitor onde está o mouse. Fica só na memória. */
@@ -130,7 +132,11 @@ private fun selfTest(question: String, out: File): Unit = kotlinx.coroutines.run
 }
 
 fun main(args: Array<String>) {
-    if (args.size == 3 && args[0] == "--teste") selfTest(args[1], File(args[2])) else gui()
+    when {
+        args.size == 3 && args[0] == "--teste" -> selfTest(args[1], File(args[2]))
+        args.firstOrNull() == "--mcp" -> mcp()
+        else -> gui()
+    }
 }
 
 private fun gui() = application {

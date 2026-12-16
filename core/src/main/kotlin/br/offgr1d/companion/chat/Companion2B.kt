@@ -1,5 +1,7 @@
 package br.offgr1d.companion.chat
 
+import br.offgr1d.companion.agent.Hermes
+import br.offgr1d.companion.agent.PcTask
 import br.offgr1d.companion.alerts.Alert
 import br.offgr1d.companion.alerts.AlertFeed
 import br.offgr1d.companion.alerts.AlertState
@@ -105,7 +107,13 @@ data class UiState(
     val trace: Trace? = null,
     val net: List<NetEvent> = emptyList(),
     val notice: String? = null,
+    /** Este sistema tem as mãos no PC (Hermes). */
+    val pcHands: Boolean = false,
+    /** O Hermes esperando você aprovar ou responder. */
+    val agentWait: AgentWait? = null,
 )
+
+data class AgentWait(val runId: String, val control: Hermes.Control)
 
 /** Cérebro do app, igual no Android e no Windows. A interface só mostra [state] e chama estas funções. */
 class Companion2B(
@@ -120,6 +128,8 @@ class Companion2B(
     modelReady: ((ModelSpec) -> Boolean)? = null,
     /** Abre páginas do site escondidas para usar as funções delas (Android). Sem ele, valem as regras do app. */
     private val pageRunner: PageRunner? = null,
+    /** Mãos no PC (Windows): tarefas vão para o Hermes Agent deste computador. Sem ele, a 2B só conversa. */
+    private val hermes: Hermes? = null,
 ) {
     private val blobs = store
     private val data = AppData(store)
@@ -131,7 +141,7 @@ class Companion2B(
     private val research = Research(http)
     private val kb = KnowledgeBase(store, fetch = fetch ?: { http.text(it, "atualizar conteúdo do 0FF-GR1D") })
 
-    private val _state = MutableStateFlow(UiState())
+    private val _state = MutableStateFlow(UiState(pcHands = hermes != null))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val engineLock = Mutex()
@@ -197,16 +207,17 @@ class Companion2B(
         }
         if (question.isEmpty() || s.busy) return null
         if (AIGF_COMMAND.matches(question.lowercase())) return toggleAigf(question)
+        val pcTask = if (hermes != null && !Crisis.detect(question)) PcTask.task(question)?.takeIf { s.settings.hermes || it == "" || question.trim().startsWith("#") } else null
         val history = historyOf(s.messages.drop(1))
         val lastTool = s.messages.lastOrNull()?.tool
-        val builtIn = Toolbox.match(question) ?: Toolbox.followUp(lastTool, question)
-        val siteTool = if (builtIn == null) Toolbox.site(question, kb.daily.tools) else null
+        val builtIn = if (pcTask == null) Toolbox.match(question) ?: Toolbox.followUp(lastTool, question) else null
+        val siteTool = if (builtIn == null && pcTask == null) Toolbox.site(question, kb.daily.tools) else null
         val tool = builtIn ?: siteTool?.let { Tool.TOOLS } // tela fica de fora nos dois casos
-        val casual = SmallTalk.isCasual(question, s.settings.aigf)
+        val casual = pcTask == null && SmallTalk.isCasual(question, s.settings.aigf)
         // Leitura manual vale para uma pergunta. Automática: a primeira sobre a tela e as que falarem dela de novo.
         val auto = s.settings.autoScreen
         val aboutScreen = SCREEN_WORDS.containsMatchIn(Text.normalize(question))
-        val screen = s.screen?.takeIf { tool == null && (picked != null || !auto || aboutScreen || (!s.screenUsed && !casual)) }
+        val screen = s.screen?.takeIf { tool == null && pcTask == null && (picked != null || !auto || aboutScreen || (!s.screenUsed && !casual)) }
         // Avisos mostrados depois da última pergunta: a pessoa pode estar respondendo a eles.
         val alerts = s.messages.takeLastWhile { !it.fromUser }.mapNotNull { it.alert }.map { "${it.title}\n${it.text}" } +
             listOfNotNull(s.daily.reflections.firstOrNull()?.takeIf { lastTool == Tool.NEWS }?.let { "OPINIÃO do W4K3 PR0T0C0L: ${it.title}\n${it.content}" })
@@ -222,7 +233,8 @@ class Companion2B(
         }
         return scope.launch {
             try {
-                if (siteTool != null && !Crisis.detect(question)) useSiteList(siteTool)
+                if (pcTask != null) onPc(pcTask)
+                else if (siteTool != null && !Crisis.detect(question)) useSiteList(siteTool)
                 else if (builtIn != null && !Crisis.detect(question)) useTool(builtIn, question)
                 else answer(question, history, screen, s.settings.web, casual, alerts, onlyMedia = text.isBlank() && screen === picked && picked != null)
             } catch (e: CancellationException) {
@@ -299,6 +311,95 @@ class Companion2B(
         val a = Toolbox.pageAnswer(tool, r)
         addAnswer(a.text, if (r.items.any { it.level == "danger" }) Mood.ALERT else Mood.IDLE, a.sources)
         return true
+    }
+
+    /**
+     * Tarefa no PC, feita pelo Hermes Agent deste computador. A 2B começa a tarefa, mostra o que ele pede para aprovar
+     * e responde com o resultado. Parar a resposta (ou o pânico) para a tarefa no Hermes também.
+     */
+    private suspend fun onPc(task: String) {
+        val h = hermes ?: return
+        val s = _state.value.settings
+        when {
+            !s.hermes -> return addAnswer("As mãos no PC estão desligadas. Ligue em Ajustes, em MÃOS NO PC, com o Hermes aberto neste computador.", Mood.IDLE)
+            task.isBlank() -> return addAnswer("Me diga o que fazer no PC depois do #pc. Exemplo: #pc organize a pasta Downloads por tipo.", Mood.IDLE)
+        }
+        val base = s.hermesUrl
+        val key = s.hermesKey
+        _state.update { it.copy(status = "pedindo ao Hermes") }
+        val id = try {
+            withContext(Dispatchers.IO) { h.start(base, key, task, Hermes.INSTRUCTIONS) }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            logPc(base, "falhou: ${e.message ?: e.javaClass.simpleName}")
+            return addAnswer("Não consegui falar com o Hermes neste PC: ${e.message ?: "sem resposta"}.\n\nEle está aberto? No terminal: hermes gateway", Mood.IDLE)
+        }
+        logPc(base, "tarefa começou")
+        var run: Hermes.Run? = null
+        try {
+            withTimeoutOrNull(PC_MAX_MS) {
+                var errors = 0
+                while (run?.done != true) {
+                    delay(PC_POLL_MS)
+                    val r = try {
+                        withContext(Dispatchers.IO) { h.status(base, key, id) }
+                    } catch (e: java.io.IOException) {
+                        if (++errors >= 5) throw e
+                        continue
+                    }
+                    errors = 0
+                    run = r
+                    val c = r.control.takeIf { !r.done }
+                    _state.update {
+                        it.copy(
+                            agentWait = c?.let { w -> AgentWait(id, w) },
+                            status = if (c != null) "esperando você" else "trabalhando no PC",
+                            mood = if (c != null) Mood.ALERT else Mood.THINKING,
+                        )
+                    }
+                }
+            }
+        } finally {
+            _state.update { it.copy(agentWait = null) }
+            if (run?.done != true) withContext(NonCancellable + Dispatchers.IO) { runCatching { h.stop(base, key, id) } }
+        }
+        val r = run
+        logPc(base, r?.status ?: "parada: passou de ${PC_MAX_MS / 60_000} min")
+        val text = when {
+            r == null || !r.done -> "Parei a tarefa: passou de ${PC_MAX_MS / 60_000} minutos."
+            r.status == "completed" -> r.output.ifBlank { "Feito." }
+            r.status == "incomplete" -> "Parei no meio, acabou o limite de passos. O que deu para fazer:\n\n${r.output}"
+            r.status == "cancelled" -> "Tarefa parada."
+            else -> "O Hermes não conseguiu: ${r.error ?: r.output.ifBlank { r.status }}"
+        }
+        addAnswer(text, if (r?.ok == true) Mood.IDLE else Mood.ALERT)
+    }
+
+    private fun logPc(base: String, result: String) {
+        netLog.add(NetEvent(Instant.now(), "Hermes neste PC (fica no computador)", base, false, result))
+        syncNet()
+    }
+
+    /** Resposta ao pedido do Hermes. Na pergunta, [answer] vazio ou "não" para a tarefa. */
+    fun answerPc(yes: Boolean, answer: String = "") {
+        val h = hermes ?: return
+        val w = _state.value.agentWait ?: return
+        val s = _state.value.settings
+        _state.update { it.copy(agentWait = null, status = "trabalhando no PC", mood = Mood.THINKING) }
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                if (w.control.kind == Hermes.Control.Kind.CLARIFY && yes && answer.isNotBlank()) h.answer(s.hermesUrl, s.hermesKey, w.runId, w.control, answer)
+                else if (w.control.kind == Hermes.Control.Kind.CLARIFY) h.stop(s.hermesUrl, s.hermesKey, w.runId)
+                else h.approve(s.hermesUrl, s.hermesKey, w.runId, w.control, yes)
+            }.onFailure { notice("O Hermes não recebeu a resposta: ${it.message ?: it.javaClass.simpleName}") }
+        }
+    }
+
+    /** Confere se o Hermes responde, para os Ajustes. */
+    suspend fun checkHermes(): Boolean {
+        val s = _state.value.settings
+        return hermes != null && runCatching { Hermes.local(s.hermesUrl) }.isSuccess &&
+            withContext(Dispatchers.IO) { hermes.health(s.hermesUrl, s.hermesKey) }
     }
 
     /** Toque num atalho do 0FF-GR1D. */
@@ -826,6 +927,8 @@ class Companion2B(
         private const val FRESH_MS = 10 * 60_000L
         /** A página do site tem esse tempo para abrir e responder. */
         private const val PAGE_MS = 15_000L
+        private const val PC_POLL_MS = 1_000L
+        private const val PC_MAX_MS = 15 * 60_000L
         private const val MAX_PICTURE = 3 * 1024 * 1024
         private const val MAX_VIDEO = 60L * 1024 * 1024
         private const val KEEP_VIDEOS = 5

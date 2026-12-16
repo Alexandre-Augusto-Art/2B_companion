@@ -19,6 +19,7 @@ Qwen3 0.6B e Gemma 4 E2B (texto e imagem).
 - O vídeo do W4K3 toca na conversa com voltar e adiantar 10 s, pausar, barra de tempo e som, e tem SALVAR e COMPARTILHAR. No Windows, abre no player do sistema e tem só SALVAR.
 - Lê a tela quando você pede ou, se você ligar, sempre que tocar na bolha. A leitura só é usada se você enviar.
 - Analisa links sem abri-los, com as mesmas regras do Fact Check do site.
+- No Windows, pode fazer tarefas no PC com o [Hermes Agent](docs/HERMES.md): você pede na conversa, ele age, e ações de risco esperam o seu APROVAR. Desligado por padrão. O Hermes também ganha as ferramentas do site por MCP.
 - Responde com o conteúdo do 0FF-GR1D e guias embutidos, mostrando as fontes.
 - Busca na web só se você ligar. Fica ligada até você desligar e aparece no topo da conversa.
 - Pesquisa crítica, se você deixar: perguntou sobre empresa, governo, gente pública ou notícia, a 2B pesquisa na hora na Wikipédia (em português e inglês, com as partes de críticas, processos e controvérsias) e no seu SearXNG, analisa quem lucra, quem paga o preço, quem fiscaliza e o efeito em direitos, e responde com fontes. O método está no app; o conteúdo vem da pesquisa, sem lista mantida à mão.

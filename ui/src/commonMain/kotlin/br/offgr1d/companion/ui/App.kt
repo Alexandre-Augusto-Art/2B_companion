@@ -34,6 +34,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +53,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.offgr1d.companion.agent.Hermes
+import br.offgr1d.companion.chat.AgentWait
 import br.offgr1d.companion.chat.ChatMessage
 import br.offgr1d.companion.chat.Companion2B
 import br.offgr1d.companion.chat.Media
@@ -259,6 +264,7 @@ private fun idleStatus(state: UiState): String = listOfNotNull(
     "web ligada".takeIf { state.settings.web },
     "lê a tela".takeIf { state.settings.autoScreen },
     "rede só por Tor".takeIf { state.settings.useTor },
+    "mãos no PC".takeIf { state.pcHands && state.settings.hermes },
 ).joinToString(" · ")
 
 // ---------- chat ----------
@@ -274,6 +280,7 @@ private fun Chat(app: Companion2B, state: UiState, platform: PlatformActions, co
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(state.messages) { Bubble(it, app, platform) }
             if (state.askAdult) item { AskAdult(app) }
+            state.agentWait?.let { w -> item(key = w.control.requestId) { AskPc(app, w) } }
             if (state.askResearch != null && !state.busy) item { AskResearch(app) }
             platform.alerts?.takeIf { !compact && !state.settings.alertsAsked }?.let { a -> item { AskAlerts(app, state, a) } }
         }
@@ -385,6 +392,58 @@ private fun AskResearch(app: Companion2B) {
     }
 }
 
+/** Pedido do Hermes: o que ele quer fazer aparece inteiro, e só segue com o seu sim. */
+@Composable
+private fun AskPc(app: Companion2B, w: AgentWait) {
+    var reply by remember(w.control.requestId) { mutableStateOf("") }
+    val ask = w.control.kind == Hermes.Control.Kind.CLARIFY
+    Column(Modifier.fillMaxWidth().border(1.dp, Palette.Red, RoundedCornerShape(10.dp)).padding(12.dp)) {
+        Mono(if (ask) "O HERMES PERGUNTA" else "O HERMES QUER FAZER NO PC", Palette.Red, 12)
+        SelectionContainer { Text(w.control.text) }
+        if (ask) {
+            OutlinedTextField(reply, { reply = it.take(2000) }, Modifier.fillMaxWidth(), label = { Text("Sua resposta") })
+            Row {
+                TextButton(onClick = { app.answerPc(true, reply) }, enabled = reply.isNotBlank()) { Mono("RESPONDER", Palette.Green) }
+                TextButton(onClick = { app.answerPc(false) }) { Mono("PARAR A TAREFA", Palette.Red) }
+            }
+        } else {
+            Text("Confira antes. Aprovar vale só para esta ação.", color = Palette.Dim, fontSize = 12.sp)
+            Row {
+                TextButton(onClick = { app.answerPc(true) }) { Mono("APROVAR", Palette.Green) }
+                TextButton(onClick = { app.answerPc(false) }) { Mono("NEGAR", Palette.Red) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PcSettings(app: Companion2B, state: UiState) {
+    val s = state.settings
+    var url by remember(s.hermesUrl) { mutableStateOf(s.hermesUrl) }
+    var key by remember(s.hermesKey) { mutableStateOf(s.hermesKey) }
+    var check by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    Mono("MÃOS NO PC", Palette.Green)
+    Toggle(
+        "Fazer tarefas no PC com o Hermes", s.hermes,
+        "Pedidos como \"organize a pasta Downloads\" ou \"#pc abra o bloco de notas\" vão para o Hermes Agent aberto neste computador. " +
+            "Ele age no PC com o modelo que você configurou nele. Ações de risco esperam o seu APROVAR aqui. PARAR e APAGAR TUDO param a tarefa.",
+    ) { app.saveSettings(s.copy(hermes = it)) }
+    OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Endereço do Hermes (só neste PC)") })
+    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Chave (API_SERVER_KEY)") },
+        visualTransformation = PasswordVisualTransformation())
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { app.saveSettings(s.copy(hermesUrl = url.trim(), hermesKey = key.trim())) }, enabled = url != s.hermesUrl || key != s.hermesKey) {
+            Mono("SALVAR", Palette.Cyan)
+        }
+        TextButton(onClick = { check = "testando..."; scope.launch { check = if (app.checkHermes()) "o Hermes respondeu" else "sem resposta: ele está aberto?" } }) {
+            Mono("TESTAR", Palette.Cyan)
+        }
+        Mono(check, Palette.Dim, 11)
+    }
+    Text("Precisa do Hermes Agent instalado e do servidor dele ligado (hermes gateway). O guia está no README do app.", color = Palette.Dim, fontSize = 12.sp)
+}
+
 @Composable
 private fun AskAlerts(app: Companion2B, state: UiState, alerts: AlertActions) {
     Column(Modifier.fillMaxWidth().border(1.dp, Palette.Green, RoundedCornerShape(10.dp)).padding(12.dp)) {
@@ -491,6 +550,7 @@ private fun SettingsScreen(app: Companion2B, state: UiState, platform: PlatformA
         "Câmera e arquivos só quando a página pedir e você deixar. Essas páginas não passam pelo Tor. Desligado, abrem no navegador.",
     ) { app.saveSettings(state.settings.copy(pagesInApp = it)) }
     platform.extraSettings(this)
+    if (state.pcHands) PcSettings(app, state)
 
     Mono("PRIVACIDADE", Palette.Green)
     Toggle("Usar Tor (precisa do Orbot ligado)", s.useTor) { app.saveSettings(s.copy(useTor = it)) }
