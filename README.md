@@ -15,7 +15,7 @@ Qwen3 0.6B e Gemma 4 E2B (texto e imagem).
   O aviso do W4K3 traz a capa e o vídeo. O de atos traz só convocações com data, no seu estado, que dá para ir pessoalmente.
 - Recebe fotos e vídeos: a 2B vê a foto, ou 4 quadros do vídeo, sem som. No Windows, só fotos por enquanto.
 - Três abas: CHAT, TOOLS (todas as ferramentas do site do 0FF-GR1D numa grade de blocos com arte pontilhada) e OTHERS (modelos, memória, inspetor e ajustes).
-- A lista de TOOLS vem de `data/tools.json` no site: ferramenta nova aparece sem atualizar o app e pode virar aviso. No Android, as páginas abrem dentro do app, com câmera para o F4C3 SC4N.
+- A lista de TOOLS vem de `data/tools.json` no site: ferramenta nova aparece sem atualizar o app e pode virar aviso. Cada item também ensina a 2B: `skill` diz o que ela faz e quando sugerir, `keywords` faz a 2B lembrar dela, e `list` aponta um arquivo `data/*.json` do próprio site que ela lê e mostra na conversa (como a agenda de Eventos). O site só pode pedir para ler e mostrar, nunca outra ação. Uma ferramenta também pode oferecer uma função em `run` (por exemplo, o Fact Check de link): no Android, a 2B abre a página escondida, chama `window.OFFGRID_2B[fn]` com o link que você mandou e mostra o resultado. O código roda dentro da página, sem acesso ao app. No Android, as páginas abrem dentro do app, com câmera para o F4C3 SC4N.
 - O vídeo do W4K3 toca na conversa com voltar e adiantar 10 s, pausar, barra de tempo e som, e tem SALVAR e COMPARTILHAR. No Windows, abre no player do sistema e tem só SALVAR.
 - Lê a tela quando você pede ou, se você ligar, sempre que tocar na bolha. A leitura só é usada se você enviar.
 - Analisa links sem abri-los, com as mesmas regras do Fact Check do site.

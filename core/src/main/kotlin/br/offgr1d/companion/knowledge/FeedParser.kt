@@ -32,9 +32,12 @@ object FeedParser {
                 Doc("historia:${e.str("id") ?: return@mapNotNull null}", DocKind.HISTORIA, e.str("title") ?: return@mapNotNull null,
                     e.str("text") ?: return@mapNotNull null, source = "2B", keywords = e.strings("keywords"))
             }
-            "tools" -> { // lista da aba TOOLS: só valida
-                require(tools(raw).isNotEmpty()) { "nenhuma ferramenta" }
-                emptyList()
+            "tools" -> { // aba TOOLS; o "skill" de cada uma vira conhecimento da 2B
+                val tools = tools(raw)
+                require(tools.isNotEmpty()) { "nenhuma ferramenta" }
+                tools.filter { it.skill.isNotBlank() }.map {
+                    Doc("tool:${it.id}", DocKind.FERRAMENTA, it.title, it.skill, it.url, "0FF-GR1D", keywords = it.keywords + it.about)
+                }
             }
             "factcheck" -> { // configuração do analisador de links: só valida
                 require(root.list("trusted").isNotEmpty()) { "lista de sites vazia" }
@@ -143,8 +146,73 @@ object FeedParser {
             code = e.str("code")?.take(2) ?: title.filter { it.isLetterOrDigit() }.take(2),
             color = e.str("color")?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { 0xFF000000L or it },
             motif = e.str("motif"), tool = e.str("ask")?.let(ASK::get),
+            skill = e.str("skill")?.let { Text.cut(it, 700) }.orEmpty(),
+            keywords = e.strings("keywords").map { it.trim().take(40) }.filter { it.isNotEmpty() }.take(20),
+            list = (e as? JsonObject)?.get("list")?.let(::siteList),
+            run = (e as? JsonObject)?.get("run")?.takeIf { url.startsWith(SITE) }?.let(::siteRun),
         )
     }.distinctBy { it.id }
+
+    private val FN = Regex("[A-Za-z][A-Za-z0-9_]{0,39}")
+    private val INPUTS = setOf("link")
+
+    private fun siteRun(e: JsonElement): SiteRun? = SiteRun(
+        fn = e.str("fn")?.takeIf { FN.matches(it) } ?: return null,
+        input = e.str("input")?.takeIf { it in INPUTS } ?: return null,
+        intro = e.str("intro")?.take(120).orEmpty(),
+    )
+
+    /**
+     * Resultado da função da página: { ok, title, text, items: [{ level, title, detail }], links: [{ title, url }] }.
+     * Só texto e links https; o resto é ignorado. null: a função não deu resposta que sirva.
+     */
+    fun pageResult(raw: String): PageResult? {
+        val root = runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonObject ?: return null
+        if ((root["ok"] as? JsonPrimitive)?.content != "true") return null
+        val items = (root["items"] as? JsonArray).orEmpty().take(8).mapNotNull { i ->
+            val title = i.str("title")?.let { Text.cut(it, 80) } ?: return@mapNotNull null
+            PageItem(i.str("level")?.take(10) ?: "info", title, i.str("detail")?.let { Text.cut(it, 300) }.orEmpty())
+        }
+        val links = (root["links"] as? JsonArray).orEmpty().take(5).mapNotNull { l ->
+            val url = l.str("url")?.takeIf { it.startsWith("https://") && ' ' !in it && it.length < 2000 } ?: return@mapNotNull null
+            (l.str("title")?.let { Text.cut(it, 60) } ?: return@mapNotNull null) to url
+        }
+        val text = root.str("text")?.let { Text.cut(it, 400) } ?: return null
+        return PageResult(root.str("title")?.let { Text.cut(it, 60) }, text, items, links)
+    }
+
+    private val DATA_FILE = Regex("data/[a-z0-9_-]{1,40}\\.json")
+
+    /** Só um arquivo de data/ do próprio site; qualquer outra coisa invalida a lista. */
+    private fun siteList(e: JsonElement): SiteList? {
+        val file = e.str("file")?.trimStart('/')?.takeIf { DATA_FILE.matches(it) } ?: return null
+        return SiteList(
+            file = file, items = e.str("items") ?: return null, title = e.str("title") ?: return null,
+            date = e.str("date"), end = e.str("end"), time = e.str("time"), place = e.str("place"), city = e.str("city"),
+            uf = e.str("uf"), note = e.str("note"), link = e.str("link"),
+            intro = e.str("intro")?.take(120).orEmpty(), empty = e.str("empty")?.take(200) ?: "Não tem nada marcado agora.",
+        )
+    }
+
+    /** Itens da lista; com data, só os que ainda não passaram, do mais próximo ao mais longe. */
+    fun siteItems(raw: String, spec: SiteList, today: String): List<SiteItem> {
+        val items = (Json.parseToJsonElement(raw) as? JsonObject)?.get(spec.items) as? JsonArray ?: error("faltou a lista \"${spec.items}\"")
+        fun JsonElement.f(k: String?) = k?.let { str(it) }
+        val all = items.mapNotNull { e ->
+            val title = e.f(spec.title)?.let { Text.cut(it, 120) } ?: return@mapNotNull null
+            val place = listOfNotNull(e.f(spec.place), listOfNotNull(e.f(spec.city), e.f(spec.uf)).joinToString(" - ").ifEmpty { null })
+                .joinToString(", ").ifEmpty { null }
+            SiteItem(
+                title, e.f(spec.date)?.takeIf { ISO_DAY.matches(it) }, e.f(spec.end)?.takeIf { ISO_DAY.matches(it) },
+                e.f(spec.time)?.take(5), place?.let { Text.cut(it, 160) }, e.f(spec.note)?.let { Text.cut(it, 160) },
+                e.f(spec.link)?.takeIf { it.startsWith("https://") && ' ' !in it },
+            )
+        }
+        if (spec.date == null) return all
+        return all.filter { (it.end ?: it.date)?.let { d -> d >= today } == true }.sortedBy { it.date }
+    }
+
+    private val ISO_DAY = Regex("\\d{4}-\\d{2}-\\d{2}")
 
     private fun JsonElement.list(key: String): JsonArray =
         (this as? JsonObject)?.get(key) as? JsonArray ?: error("faltou a lista \"$key\"")

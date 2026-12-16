@@ -1,5 +1,6 @@
 package br.offgr1d.companion.chat
 
+import br.offgr1d.companion.knowledge.DocKind
 import br.offgr1d.companion.knowledge.Hit
 import br.offgr1d.companion.links.LinkReport
 import br.offgr1d.companion.llm.LlmRequest
@@ -45,7 +46,7 @@ object PromptBuilder {
         /** Vem da pesquisa: o artigo encontrado fala de empresa, governo ou gente com poder. */
         critical: Boolean? = null,
     ): Prompt {
-        val critic = critical ?: (!casual && screen == null && isAboutPower(question))
+        val critic = critical ?: (!casual && screen == null && isAboutPower(question) && !practical(hits))
         val sources = ArrayList<Source>()
         var ordersRemoved = false
         fun guard(s: String): String = OrderGuard.clean(s).let { (text, found) -> ordersRemoved = ordersRemoved || found; text }
@@ -112,6 +113,9 @@ object PromptBuilder {
 
     /** Pergunta sobre poder: empresa, governo, polícia, vigilância. */
     fun isAboutPower(q: String) = POWER.containsMatchIn(Text.normalize(q))
+
+    /** A melhor resposta é uma ferramenta do site ou um guia ("quero sair das big techs"): ajuda prática, não análise nem pesquisa. */
+    fun practical(hits: List<Hit>) = hits.firstOrNull()?.doc?.kind.let { it == DocKind.FERRAMENTA || it == DocKind.GUIA }
 
     private val INQUIRY = Regex("\\b(o que (voce )?(acha|pensa|sabe|me diz)|o que (e|era|foi|sao|faz|fez)|quem (e|era|foi|sao|manda|controla)|" +
         "me (fala|conta|explica)|fal(e|a) (sobre|de|da|do)|cont(e|a) (sobre|de)|opiniao|critica|noticia|polemica|escandalo|" +

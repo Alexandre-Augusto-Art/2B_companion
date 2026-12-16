@@ -4,6 +4,7 @@ import br.offgr1d.companion.links.LinkAnalyzer
 import br.offgr1d.companion.links.LinkConfig
 import br.offgr1d.companion.store.BlobStore
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.json.Json
 
 /** Conteúdo embutido + última versão baixada do site. Um feed com erro não derruba os outros. */
 class KnowledgeBase(
@@ -48,7 +49,11 @@ class KnowledgeBase(
                 links = LinkAnalyzer(cfg ?: LinkConfig.parse(seed("factcheck")!!))
             }
         }
-        index = KnowledgeIndex(docs.distinctBy { it.id })
+        // O texto da ferramenta no tools.json vale mais que o do chatbot.json e o embutido no app: um lugar só para editar no site.
+        val fromTools = docs.filter { it.id.startsWith("tool:") }
+        val ids = fromTools.map { "site:" + it.id.removePrefix("tool:") }.toSet()
+        val pages = fromTools.map { it.url to it.title.lowercase() }.toSet()
+        index = KnowledgeIndex(docs.filterNot { it.id in ids || (it.kind == DocKind.FERRAMENTA && !it.id.startsWith("tool:") && (it.url to it.title.lowercase()) in pages) }.distinctBy { it.id })
         daily = Daily(reflections, quotes, acts, tools)
     }
 
@@ -87,6 +92,17 @@ class KnowledgeBase(
         }
         load()
         return UpdateResult(ok, failed)
+    }
+
+    /**
+     * Arquivo de dados do site que uma ferramenta pede (só data/nome.json, já conferido em [FeedParser.tools]).
+     * Sem rede, vale a última cópia. @return o texto, ou null, e se é a cópia velha
+     */
+    fun siteData(file: String): Pair<String?, Boolean> {
+        val name = "site-" + file.substringAfter('/').substringBefore('.')
+        val started = epoch()
+        return runCatching { fetch(FeedParser.SITE + file).also { Json.parseToJsonElement(it); save(name, it, started) } to false }
+            .getOrElse { runCatching { store.read(blob(name))?.toString(Charsets.UTF_8) }.getOrNull() to true }
     }
 
     private fun blob(name: String) = "feed-$name"

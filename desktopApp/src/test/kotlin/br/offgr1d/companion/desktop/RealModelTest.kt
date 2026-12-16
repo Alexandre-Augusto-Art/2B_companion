@@ -135,6 +135,15 @@ class RealModelTest {
                 scope.cancel()
                 return@runBlocking
             }
+            if (System.getenv("SITETOOLS") == "1") { // ferramentas que vêm do tools.json
+                talk("como converso com meu grupo no ato se a rede cair?")
+                talk("quero sair das big techs, por onde começo?")
+                talk("quais os próximos eventos?")
+                talk("quais ferramentas o 0ff grid tem?")
+                withTimeout(30_000) { app.panic(includeModels = false).join() }
+                scope.cancel()
+                return@runBlocking
+            }
             if (System.getenv("AIGF") == "1") {
                 app.send("#AIGF")!!.join()
                 app.confirmAdult(true)

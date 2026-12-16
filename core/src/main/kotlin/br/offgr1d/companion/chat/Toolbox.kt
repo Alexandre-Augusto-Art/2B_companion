@@ -7,6 +7,8 @@ import br.offgr1d.companion.knowledge.Doc
 import br.offgr1d.companion.knowledge.DocKind
 import br.offgr1d.companion.knowledge.FeedParser
 import br.offgr1d.companion.knowledge.KnowledgeIndex
+import br.offgr1d.companion.knowledge.PageResult
+import br.offgr1d.companion.knowledge.SiteTool
 import br.offgr1d.companion.knowledge.brDate
 import br.offgr1d.companion.text.Text
 import java.time.LocalDate
@@ -72,7 +74,7 @@ object Toolbox {
             Tool.QUOTE -> quote(daily, today)
             Tool.ACTS -> acts(question, daily, ufs, today)
             Tool.GEAR -> gear()
-            Tool.TOOLS -> tools(docs)
+            Tool.TOOLS -> tools(daily, docs)
         }
         return if (!stale || tool.feed == null) a
         else ToolAnswer(a.text + "\n\n(Não consegui atualizar agora. Isso é o último que tenho guardado.)", a.sources)
@@ -171,7 +173,81 @@ object Toolbox {
     fun pages(docs: List<Doc>): List<Doc> =
         docs.filter { it.kind == DocKind.FERRAMENTA && it.url != null && !it.url.endsWith("index.html") }.distinctBy { it.url }
 
-    private fun tools(docs: List<Doc>): ToolAnswer {
+    private val LIST_ASK = Regex("\\b(onde|quando|quais|qual|proxim\\w+|tem|vai ter|vao ter|havera|lista|mostra\\w*|agenda|calendario|marcad\\w+|programac\\w+)\\b")
+
+    /**
+     * Ferramenta do site com lista (agenda, eventos...) que a pergunta pede: "quais os próximos eventos?". Uma ferramenta
+     * nova com "list" no tools.json passa a responder aqui sem app novo.
+     */
+    fun site(question: String, tools: List<SiteTool>): SiteTool? {
+        val q = Text.normalize(question)
+        if (q.length > 160) return null
+        tools.firstOrNull { it.list != null && question.trim() == ask(it) }?.let { return it }
+        if (!LIST_ASK.containsMatchIn(q)) return null
+        return tools.firstOrNull { t ->
+            t.list != null && t.keywords.any { k -> Text.normalize(k).takeIf { it.length > 2 }?.let { Regex("\\b${Regex.escape(it)}\\b").containsMatchIn(q) } == true }
+        }
+    }
+
+    /** Pergunta que o bloco da ferramenta manda para a conversa. */
+    fun ask(t: SiteTool) = "O que tem em ${t.title.lowercase().replaceFirstChar { it.uppercase() }}?"
+
+    /** @param raw arquivo baixado agora ou a última cópia; null: não deu para ler nenhum dos dois. */
+    fun siteList(t: SiteTool, raw: String?, today: LocalDate, stale: Boolean): ToolAnswer {
+        val spec = t.list!!
+        val site = Source(1, t.title, "0FF-GR1D", t.url)
+        val items = raw?.let { runCatching { FeedParser.siteItems(it, spec, today.toString()) }.getOrNull() }
+            ?: return ToolAnswer("Não consegui ler ${t.title} agora. Abre a página para ver.", listOf(site))
+        if (items.isEmpty()) return ToolAnswer(spec.empty, listOf(site))
+        val sources = ArrayList<Source>()
+        val shown = items.take(MAX_ACTS)
+        val lines = shown.joinToString("\n\n") { i ->
+            val day = listOfNotNull(
+                i.date?.let { d -> brDate(d) + (i.end?.takeIf { it != d }?.let { " a ${brDate(it)}" }.orEmpty()) }, i.time,
+            ).joinToString(" ").ifEmpty { null }
+            val n = i.link?.let { sources += Source(sources.size + 1, Text.cut(i.title, 70), "0FF-GR1D", it); " [${sources.size}]" }.orEmpty()
+            "• " + listOfNotNull(day, i.place).joinToString(", ").ifEmpty { i.title } +
+                (if (day != null || i.place != null) "\n${i.title}" else "") + i.note?.let { "\n$it" }.orEmpty() + n
+        }
+        val rest = if (items.size > shown.size) "\n\nTem mais ${items.size - shown.size} na página." else ""
+        sources += Source(sources.size + 1, t.title, "0FF-GR1D", t.url)
+        val note = if (stale) "\n\n(Não consegui atualizar agora. Isso é o último que tenho guardado.)" else ""
+        return ToolAnswer("${spec.intro.ifBlank { t.title + ":" }}\n\n$lines$rest$note", sources)
+    }
+
+    private val CHECK = Regex("\\b(golpe\\w*|segur\\w+|confia\\w*|verdade\\w*|fake|fals\\w+|chec\\w+|verific\\w+|analis\\w+|abr\\w+|clic\\w+|virus|phishing|perig\\w+|suspeit\\w+|estranh\\w+|legit\\w+|real|oficial)\\b")
+
+    /** A pessoa quer saber se o link é confiável: só o link, ou o link com uma pergunta de checagem. */
+    fun wantsCheck(question: String): Boolean {
+        val rest = Text.normalize(question.replace(Regex("\\S*(https?://|www\\.)\\S+"), " "))
+        return rest.split(' ').count { it.isNotBlank() } <= 4 || CHECK.containsMatchIn(rest)
+    }
+
+    /** Resultado da função da página, como resposta da 2B. Não passa pela IA. */
+    fun pageAnswer(t: SiteTool, r: PageResult): ToolAnswer {
+        val sources = r.links.mapIndexed { i, (title, url) -> Source(i + 1, title, "0FF-GR1D", url) } +
+            Source(r.links.size + 1, "Abrir o ${t.title}", "0FF-GR1D", t.url)
+        val mark = mapOf("danger" to "✖", "warn" to "!", "ok" to "✔")
+        val items = r.items.joinToString("\n") { "${mark[it.level] ?: "•"} ${it.title}" + it.detail.takeIf { d -> d.isNotBlank() }?.let { d -> ": $d" }.orEmpty() }
+        val head = t.run?.intro?.ifBlank { null } ?: "Usei o ${t.title} do 0FF-GR1D:"
+        val text = buildString {
+            append(head).append("\n\n")
+            r.title?.let { append(it).append('\n') }
+            append(r.text)
+            if (items.isNotEmpty()) append("\n\n").append(items)
+            if (r.links.isNotEmpty()) append("\n\nPara investigar mais, toque nas fontes. Elas abrem no navegador.")
+        }
+        return ToolAnswer(text, sources)
+    }
+
+    private fun tools(daily: Daily, docs: List<Doc>): ToolAnswer {
+        // A lista do site manda: ferramenta nova aparece aqui sem app novo.
+        if (daily.tools.isNotEmpty()) return ToolAnswer(
+            "Isso é o que a gente tem no 0FF-GR1D:\n\n" +
+                daily.tools.mapIndexed { i, t -> "[${i + 1}] ${t.title}" + t.about.takeIf { it.isNotBlank() }?.let { ": $it." }.orEmpty() }.joinToString("\n") +
+                "\n\nToque num link para abrir, ou me pergunte sobre qualquer uma.",
+            daily.tools.mapIndexed { i, t -> Source(i + 1, t.title, "0FF-GR1D", t.url) },
+        )
         val list = pages(docs)
         return ToolAnswer(
             "Isso é o que a gente tem no 0FF-GR1D:\n\n" +

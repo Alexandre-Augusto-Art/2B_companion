@@ -18,8 +18,8 @@ android {
         applicationId = "br.offgr1d.companion2b"
         minSdk = 29
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.4.6"
+        versionCode = 12
+        versionName = "0.4.7"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     signingConfigs {

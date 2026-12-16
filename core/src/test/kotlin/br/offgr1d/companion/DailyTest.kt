@@ -10,6 +10,7 @@ import br.offgr1d.companion.chat.Tool
 import br.offgr1d.companion.chat.Toolbox
 import br.offgr1d.companion.knowledge.Daily
 import br.offgr1d.companion.knowledge.FeedParser
+import br.offgr1d.companion.knowledge.PageRunner
 import br.offgr1d.companion.knowledge.todayBR
 import br.offgr1d.companion.llm.LlmEngine
 import br.offgr1d.companion.llm.LlmRequest
@@ -221,8 +222,9 @@ class DailyTest {
     @Test fun `lista de ferramentas sai do conteúdo do site`() {
         val a = app()
         a.ask(Tool.TOOLS.ask)
-        listOf("W4K3 PR0T0C0L", "Organize-se", "F4C3 SC4N", "Bitchat", "ALT3RN4T1V3 T00LS").forEach { assertTrue(it in a.last.text, it) }
+        listOf("W4K3 PR0T0C0L", "ORGANIZE-SE", "EVENTOS", "F4C3 SC4N", "BITCHAT", "ALT3RN4T1V3 T00LS", "CYBER LUCK GACHA").forEach { assertTrue(it in a.last.text, it) }
         assertTrue(a.last.sources.all { it.url!!.startsWith("https://") })
+        assertEquals(15, a.last.sources.size)
     }
 
     // ---------- opções fixas ----------
@@ -409,6 +411,96 @@ class DailyTest {
         val site = File("../../0FF-GR1D_WEB/data/tools.json")
         fun lf(s: String) = s.replace("\r", "")
         if (site.isFile) assertEquals(lf(site.readText()), lf(seed), "a lista embutida tem que ser igual à do site")
+    }
+
+    @Test fun `ferramenta nova no site ensina a 2B sem app novo`() {
+        val raw = """{"tools":[
+            {"id":"agenda","title":"AGENDA","page":"agenda.html","about":"Onde eu vou estar","skill":"A Agenda mostra onde o projeto vai estar.",
+             "keywords":["evento","eventos","palestra"],
+             "list":{"file":"data/agenda.json","items":"eventos","title":"titulo","date":"data","end":"fim","time":"hora","place":"local","city":"cidade","uf":"uf",
+                     "note":"papel","link":"link","intro":"Onde eu vou estar:","empty":"Nada marcado."}},
+            {"id":"fora","title":"FORA","page":"f.html","list":{"file":"https://mal.org/x.json","items":"a","title":"b"}},
+            {"id":"sobe","title":"SOBE","page":"s.html","list":{"file":"data/../segredo.json","items":"a","title":"b"}}]}"""
+        val t = FeedParser.tools(raw)
+        assertEquals(listOf("data/agenda.json", null, null), t.map { it.list?.file })
+        val doc = FeedParser.parse("tools", raw).single()
+        assertEquals("tool:agenda" to "A Agenda mostra onde o projeto vai estar.", doc.id to doc.text)
+
+        assertEquals("agenda", Toolbox.site("quais os próximos eventos?", t)?.id)
+        assertEquals("agenda", Toolbox.site(Toolbox.ask(t[0]), t)?.id)
+        listOf("o que é um evento?", "quais os próximos atos?", "me fala da palestra").forEach { assertNull(Toolbox.site(it, t), it) }
+
+        val now = todayBR()
+        fun day(n: Long) = now.plusDays(n).toString()
+        site["agenda"] = """{"eventos":[
+            {"titulo":"Feira velha","data":"${day(-5)}","local":"Praça"},
+            {"titulo":"Feira longa","data":"${day(-1)}","fim":"${day(2)}","local":"Galpão","cidade":"Recife","uf":"PE"},
+            {"titulo":"Palestra","data":"${day(3)}","hora":"19:00","local":"Casa","papel":"Palestra","link":"https://ev.org/p"}]}"""
+        val (a, b) = Toolbox.siteList(t[0], site["agenda"], now, stale = false).let { it.text to it.sources }
+        assertTrue("Feira velha" !in a && a.indexOf("Feira longa") < a.indexOf("Palestra") && "Galpão, Recife - PE" in a && "19:00" in a, a)
+        assertEquals(listOf("https://ev.org/p", "https://alexandre-augusto-art.github.io/0FF-GR1D_WEB/agenda.html"), b.map { it.url })
+        assertEquals("Nada marcado.", Toolbox.siteList(t[0], """{"eventos":[]}""", now, false).text)
+        assertTrue("Não consegui ler" in Toolbox.siteList(t[0], null, now, false).text)
+    }
+
+    @Test fun `função da página - só do site, nome simples e resultado só com texto e links https`() {
+        val raw = """{"tools":[
+            {"id":"fc","title":"FACT CHECK","page":"fact-check.html","run":{"fn":"link","input":"link","intro":"Passei no Fact Check:"}},
+            {"id":"ruim","title":"R","page":"r.html","run":{"fn":"x();alert(1)","input":"link"}},
+            {"id":"outro","title":"O","page":"o.html","run":{"fn":"link","input":"arquivo"}},
+            {"id":"fora","title":"F","page":"https://outro.org/x.html","run":{"fn":"link","input":"link"}}]}"""
+        val t = FeedParser.tools(raw)
+        assertEquals(listOf("link", null, null, null), t.map { it.run?.fn })
+        val r = FeedParser.pageResult("""{"ok":true,"title":"ALERTA","text":"Não abra.","items":[{"level":"danger","title":"USA O NOME DE BANCO","detail":"Site falso."},
+            {"title":"SEM NÍVEL"}],"links":[{"title":"DONO","url":"https://whois.org/x"},{"title":"RUIM","url":"http://x.org"},{"title":"JS","url":"javascript:alert(1)"}]}""")!!
+        assertEquals(listOf("danger", "info"), r.items.map { it.level })
+        assertEquals(listOf("https://whois.org/x"), r.links.map { it.second })
+        assertNull(FeedParser.pageResult("""{"ok":false,"text":"Não encontrei um link."}"""))
+        assertNull(FeedParser.pageResult("não é json"))
+        val a = Toolbox.pageAnswer(t[0], r)
+        assertTrue(a.text.startsWith("Passei no Fact Check:") && "✖ USA O NOME DE BANCO: Site falso." in a.text, a.text)
+        assertEquals(listOf("https://whois.org/x", t[0].url), a.sources.map { it.url })
+
+        listOf("https://x.org/a", "é golpe? https://x.org/a", "esse link é confiável https://x.org", "posso abrir? www.x.org").forEach { assertTrue(Toolbox.wantsCheck(it), it) }
+        assertFalse(Toolbox.wantsCheck("me resume essa notícia sobre a reforma da previdência https://x.org/a"))
+    }
+
+    @Test fun `link para checar passa na página do Fact Check e sem ela segue o app`() {
+        val calls = ArrayList<Triple<String, String, String>>()
+        var reply: () -> String = {
+            """{"ok":true,"title":"ALERTA","text":"Não abra e não repasse.","items":[{"level":"danger","title":"USA O NOME DE BRADESCO","detail":"Não é o oficial."}],
+               "links":[{"title":"QUEM É O DONO DO SITE","url":"https://lookup.icann.org/x"}]}"""
+        }
+        val runner = PageRunner { url, fn, input -> calls += Triple(url, fn, input); reply() }
+        val a = Companion2B(scope, BlobStore(data, Plain), models, tempDir(), { Recorder() }, fetch = { throw IOException("sem rede") },
+            modelReady = fakeReady(models), pageRunner = runner).also { runBlocking { it.awaitReady() } }
+        a.ask("é golpe? https://bradesco-premio-pix.xyz/regularize")
+        assertEquals(Triple(FeedParser.SITE + "fact-check.html", "link", "https://bradesco-premio-pix.xyz/regularize"), calls.single())
+        assertTrue("ALERTA" in a.last.text && "USA O NOME DE BRADESCO" in a.last.text && !a.last.generated, a.last.text)
+        assertTrue(a.state.value.net.any { "página escondida" in it.purpose })
+
+        a.ask("me resume essa notícia sobre a reforma da previdência https://g1.globo.com/a") // não é checagem
+        assertEquals(1, calls.size)
+
+        reply = { throw IllegalStateException("página não respondeu") }
+        a.ask("https://bradesco-premio-pix.xyz/b")
+        assertEquals(2, calls.size)
+        assertTrue("ALERTA" !in a.last.text, a.last.text) // seguiu a análise do app
+
+        a.saveSettings(a.state.value.settings.copy(useTor = true))
+        a.ask("https://bradesco-premio-pix.xyz/c")
+        assertEquals(2, calls.size) // com Tor, nada de página fora do Tor
+    }
+
+    @Test fun `eventos do site respondem na conversa`() {
+        val day = todayBR().plusDays(4).toString()
+        site["eventos"] = """{"eventos":[{"id":"x","titulo":"Feira de zines","data":"$day","local":"Centro"}]}"""
+        val a = app()
+        a.ask("quais os próximos eventos?")
+        assertTrue("Feira de zines" in a.last.text && !a.last.generated, a.last.text)
+        site.remove("eventos")
+        a.ask("quais os próximos eventos?")
+        assertTrue("Feira de zines" in a.last.text && "último que tenho" in a.last.text, a.last.text)
     }
 
     @Test fun `muitos atos viram um aviso só`() {

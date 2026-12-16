@@ -9,6 +9,8 @@ import br.offgr1d.companion.knowledge.Doc
 import br.offgr1d.companion.knowledge.DocKind
 import br.offgr1d.companion.knowledge.FeedParser
 import br.offgr1d.companion.knowledge.KnowledgeBase
+import br.offgr1d.companion.knowledge.PageRunner
+import br.offgr1d.companion.knowledge.SiteTool
 import br.offgr1d.companion.knowledge.todayBR
 import br.offgr1d.companion.links.LinkReport
 import br.offgr1d.companion.links.Verdict
@@ -49,7 +51,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.currentCoroutineContext
+import java.time.Instant
 
 enum class Mood { IDLE, THINKING, TALKING, ALERT }
 
@@ -113,6 +118,8 @@ class Companion2B(
     /** Só para testes: troca a rede dos feeds e o que conta como modelo pronto. */
     fetch: ((String) -> String)? = null,
     modelReady: ((ModelSpec) -> Boolean)? = null,
+    /** Abre páginas do site escondidas para usar as funções delas (Android). Sem ele, valem as regras do app. */
+    private val pageRunner: PageRunner? = null,
 ) {
     private val blobs = store
     private val data = AppData(store)
@@ -192,7 +199,9 @@ class Companion2B(
         if (AIGF_COMMAND.matches(question.lowercase())) return toggleAigf(question)
         val history = historyOf(s.messages.drop(1))
         val lastTool = s.messages.lastOrNull()?.tool
-        val tool = Toolbox.match(question) ?: Toolbox.followUp(lastTool, question)
+        val builtIn = Toolbox.match(question) ?: Toolbox.followUp(lastTool, question)
+        val siteTool = if (builtIn == null) Toolbox.site(question, kb.daily.tools) else null
+        val tool = builtIn ?: siteTool?.let { Tool.TOOLS } // tela fica de fora nos dois casos
         val casual = SmallTalk.isCasual(question, s.settings.aigf)
         // Leitura manual vale para uma pergunta. Automática: a primeira sobre a tela e as que falarem dela de novo.
         val auto = s.settings.autoScreen
@@ -213,7 +222,8 @@ class Companion2B(
         }
         return scope.launch {
             try {
-                if (tool != null && !Crisis.detect(question)) useTool(tool, question)
+                if (siteTool != null && !Crisis.detect(question)) useSiteList(siteTool)
+                else if (builtIn != null && !Crisis.detect(question)) useTool(builtIn, question)
                 else answer(question, history, screen, s.settings.web, casual, alerts, onlyMedia = text.isBlank() && screen === picked && picked != null)
             } catch (e: CancellationException) {
                 throw e
@@ -258,6 +268,39 @@ class Companion2B(
         }
     }
 
+    /** Lista de uma ferramenta do site (agenda, eventos...), lida na hora. Não passa pela IA. */
+    private suspend fun useSiteList(t: SiteTool) {
+        _state.update { it.copy(status = "buscando no 0FF-GR1D") }
+        val (raw, stale) = withContext(Dispatchers.IO) { kb.siteData(t.list!!.file) }
+        _state.update { it.copy(net = netLog.events) }
+        val a = Toolbox.siteList(t, raw, todayBR(), stale)
+        addAnswer(a.text, Mood.IDLE, a.sources)
+    }
+
+    /**
+     * Link para checar: a 2B abre a ferramenta do site que declarou "run" com input "link" (o Fact Check), escondida,
+     * e mostra o resultado dela. Só o link vai para a página, que roda no aparelho. Sem navegador embutido, com Tor
+     * ligado (as páginas não passam pelo Tor) ou se a página falhar, segue a análise do próprio app.
+     * @return true se respondeu
+     */
+    private suspend fun checkOnPage(question: String): Boolean {
+        val runner = pageRunner ?: return false
+        val settings = _state.value.settings
+        if (settings.useTor || !settings.pagesInApp || !Toolbox.wantsCheck(question)) return false
+        val tool = kb.daily.tools.firstOrNull { it.run?.input == "link" } ?: return false
+        val link = kb.links.analyzeAll(question).firstOrNull() ?: return false
+        _state.update { it.copy(status = "abrindo o ${tool.title}") }
+        val raw = runCatching { withTimeout(PAGE_MS) { runner.run(tool.url, tool.run!!.fn, link.url) } }
+        currentCoroutineContext().ensureActive() // parar a resposta não pode cair na análise do app
+        netLog.add(NetEvent(Instant.now(), "${tool.title} na página escondida (só o link, analisado no aparelho)", tool.url, false,
+            raw.fold({ "ok" }, { "falhou: ${it.message ?: it.javaClass.simpleName}" })))
+        _state.update { it.copy(net = netLog.events) }
+        val r = raw.getOrNull()?.let(FeedParser::pageResult) ?: return false
+        val a = Toolbox.pageAnswer(tool, r)
+        addAnswer(a.text, if (r.items.any { it.level == "danger" }) Mood.ALERT else Mood.IDLE, a.sources)
+        return true
+    }
+
     /** Toque num atalho do 0FF-GR1D. */
     fun use(tool: Tool) = send(tool.ask)
 
@@ -277,6 +320,7 @@ class Companion2B(
         }
         val crisis = Crisis.detect(question)
         if (crisis) addAnswer(Crisis.NOTE, Mood.IDLE)
+        if (!crisis && screen == null && checkOnPage(question)) return
 
         val links = kb.links.analyzeAll(question + "\n" + screen?.text.orEmpty())
         val chat = casual && screen == null && links.isEmpty()
@@ -284,7 +328,7 @@ class Companion2B(
         val settings = _state.value.settings
         // Opinião ou informação sobre algo do mundo: pesquisa na hora e analisa, em vez de responder de memória.
         val inquiry = !chat && !onlyMedia && !crisis && screen == null && links.isEmpty() &&
-            PromptBuilder.wantsResearch(question) && Research.topic(question).isNotBlank()
+            PromptBuilder.wantsResearch(question) && !PromptBuilder.practical(hits) && Research.topic(question).isNotBlank()
         val researching = inquiry && (useWeb || settings.research)
         if (inquiry && !researching && !settings.researchAsked) _state.update { it.copy(askResearch = question) }
         var webFailed: String? = null
@@ -780,6 +824,8 @@ class Companion2B(
             "guia:gas-ato" to Regex("(^| )(gas|gases|lacrimo|spray|bomba)( |$)"),
         )
         private const val FRESH_MS = 10 * 60_000L
+        /** A página do site tem esse tempo para abrir e responder. */
+        private const val PAGE_MS = 15_000L
         private const val MAX_PICTURE = 3 * 1024 * 1024
         private const val MAX_VIDEO = 60L * 1024 * 1024
         private const val KEEP_VIDEOS = 5

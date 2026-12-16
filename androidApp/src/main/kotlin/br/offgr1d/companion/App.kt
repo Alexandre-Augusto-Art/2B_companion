@@ -37,6 +37,7 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
             modelDir = File(noBackupFilesDir, "models"),
             cacheDir = cacheDir,
             engineFactory = { LiteRtEngine() },
+            pageRunner = HiddenPage(this),
         ).also { c -> c.onWipe = { WebActivity.wipe(this) } }
     }
 
